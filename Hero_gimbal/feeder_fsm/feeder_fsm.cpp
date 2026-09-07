@@ -238,7 +238,8 @@ void Class_Feeder_FSM::Update(const Struct_Feeder_Input &input,
 
     if (current_mode == FEEDER_MODE_SINGLE &&
         Get_Now_Status_Serial() == FEEDER_STOP &&
-        forward_rising_edge != 0U)
+        forward_rising_edge != 0U &&
+        input.single_shot_allowed)
     {
         single_shot_pending = 1;
     }
@@ -282,7 +283,7 @@ void Class_Feeder_FSM::Update(const Struct_Feeder_Input &input,
             manual_reverse_target_locked = 1;
             Set_Status(FEEDER_MANUAL_REVERSE);
         }
-        else if (single_shot_pending != 0U)
+        else if (single_shot_pending != 0U && input.single_shot_allowed)
         {
             single_shot_pending = 0;
             single_shot_target_angle = Calculate_Single_Shot_Target();
@@ -290,7 +291,8 @@ void Class_Feeder_FSM::Update(const Struct_Feeder_Input &input,
             Set_Status(FEEDER_SINGLE_SHOT);
         }
         else if (current_mode == FEEDER_MODE_SINGLE &&
-                 current_trigger_pressed == FEEDER_TRIGGER_FORWARD)
+                 current_trigger_pressed == FEEDER_TRIGGER_FORWARD &&
+                 input.single_shot_allowed)
         {
             single_shot_target_angle = Calculate_Single_Shot_Target();
             single_shot_target_locked = 1;

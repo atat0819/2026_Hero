@@ -2,8 +2,12 @@
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "cmsis_os.h"
+#include "main.h"
 #include "remote_control_task.hpp"
 #include "../communication_between_boards/input_dispatcher.hpp"
+#include "../communication_between_boards/refree_receive.hpp"
+#include "../user/core/Alg/fire_control/single_shot_heat_limiter.hpp"
+#include "../user/core/Alg/fire_control/friction_shot_detector.hpp"
 
 const uint8_t chassis_motor_idxs[3] = {1, 2, 3}; // 3 个电机的接收偏移 ID
 BSP::Motor::Dji::GM3508<3> friction_motor(0x200, chassis_motor_idxs, 0x200); // 电机控制器，初始ID为0x200，发送ID为0x2FF
@@ -33,6 +37,8 @@ static float Brake_Friction_To_Stop(float speed);
 
 Class_Feeder_FSM feeder_fsm;
 Class_Friction_FSM friction_fsm;
+ALG::FireControl::SingleShotHeatLimiter single_shot_heat_limiter;
+ALG::FireControl::FrictionShotDetector friction_shot_detector;
 
 ALG::PID::PID feeder_angle_pid(3.6f, 0.0f, 1.3f, 10000.0f, 1000.0f, 100.0f);
 ALG::PID::PID feeder_speed_pid(3.6f, 0.0f, 0.6f, 16384.0f, 1000.0f, 100.0f);
@@ -59,18 +65,21 @@ float leijia = 0;
 
 extern "C" void gimbal_task(void *argument)
 {
-    
+    // 拨弹轮和摩擦轮任务：读取反馈 -> 更新 FSM -> 计算 PID -> 发送 CAN 电流。
     feeder_fsm.Init();
     friction_fsm.Init();
+    single_shot_heat_limiter.Init();
 
 
     for(;;)
     {
+    // 每个控制周期执行一次，周期由末尾的 vTaskDelay(5) 决定。
 /************************************************************************************************ */
 
 /************************************************************************************** */
 uint8_t force_stop = 0;
 
+ // 读取三个 3508 电机的角度、速度、电流和温度反馈。
  DJI3508_feedback();
 /******************************************************************************* */
 friction_fsm.TIM_Calculate_PeriodElapsedCallback();
@@ -80,6 +89,18 @@ feeder_fsm.TIM_Calculate_PeriodElapsedCallback();
 // 键鼠判定统一走 InputDispatcher 的输入源判定，避免两处判定逻辑分裂
 bool is_keymouse = (input_dispatcher.GetSource() == InputSource::KeyMouse);
 
+const uint32_t now_tick_ms = HAL_GetTick();
+const auto &refree = Communication::GimbalRefree::instance();
+single_shot_heat_limiter.UpdateJudgeData(
+    refree.isRefereeOnline(),
+    refree.isDataReceived(),
+     refree.getCoolingValue(),
+    refree.getHeatLimit(),
+    refree.getHeat42mm(),
+    now_tick_ms);
+const bool heat_limit_bypassed = input_dispatcher.IsHeatLimitBypassed();
+const uint32_t referee_data_age_ms = refree.getDataAgeMs(now_tick_ms);
+
 Struct_Feeder_Input feeder_input = {};
 feeder_input.s1             = RemoteData.s1;
 feeder_input.s2             = RemoteData.s2;
@@ -88,6 +109,8 @@ feeder_input.is_single_shot = input_dispatcher.IsSingleShot();
 feeder_input.fire_triggered = input_dispatcher.IsFireTriggered();
 feeder_input.scroll_value   = remoteController.get_scroll_();
 feeder_input.is_keymouse    = is_keymouse;
+feeder_input.single_shot_allowed =
+    single_shot_heat_limiter.CanStartShot(heat_limit_bypassed);
 
 Struct_Friction_Input friction_input = {};
 friction_input.s1          = RemoteData.s1;
@@ -139,6 +162,7 @@ leijia = feeder_fsm.Get_Accumulated_Angle();
     static uint8_t prev_control_type = FEEDER_CONTROL_STOP;
     uint8_t current_control_type = feeder_fsm.Get_Control_Type();
 
+    // 根据 FSM 输出选择停止、角度级联控制或速度控制。
     if (force_stop)
 {
     // 强制停止：复位PID，跳过FSM输出，直接刹车
@@ -152,26 +176,34 @@ leijia = feeder_fsm.Get_Accumulated_Angle();
 }
 else if (current_control_type == FEEDER_CONTROL_ANGLE)
 {
+    // 角度控制模式：位置外环计算目标转速，速度内环输出电机控制量。
     const float feeder_angle_error =
         feeder_fsm.Get_Control_Output() - feeder_fsm.Get_Accumulated_Angle();
+    // 绝对值仅用于判断误差大小，实际方向仍由 feeder_angle_error 保留。
     const float feeder_abs_angle_error =
         (feeder_angle_error >= 0.0f) ? feeder_angle_error : -feeder_angle_error;
+    // 转速绝对值用于判断当前是否处于低速阶段。
     const float feeder_abs_speed =
         (feeder_speed >= 0.0f) ? feeder_speed : -feeder_speed;
     const uint8_t feeder_status = feeder_fsm.Get_Now_Status_Serial();
 
+    // 位置外环：目标角度与当前累积角度 -> 目标转速。
     feeder_target_speed = feeder_angle_pid.UpDate(
         feeder_fsm.Get_Control_Output(),
         feeder_fsm.Get_Accumulated_Angle()); // 位置环输入目标角度和当前累积角度，输出目标速度
 
+    // 速度内环：目标转速与当前转速 -> 最终电机输出。
     feeder_out = feeder_speed_pid.UpDate(feeder_target_speed, feeder_speed);
 
     // ROLLBACK_MARKER_FEEDER_STATIC_FF_BEGIN
+    // 单发起步时克服静摩擦和减速箱阻力，误差大且转速低时叠加固定前馈。
+    // 接近目标或已经高速运行时不加前馈，减少过冲。
     if ((feeder_status == FEEDER_SINGLE_SHOT ||
          feeder_status == FEEDER_SINGLE_COOLDOWN) &&
         feeder_abs_angle_error > FEEDER_FF_MIN_ERROR_DEG &&
         feeder_abs_speed < FEEDER_FF_MAX_SPEED_RPM)
     {
+        // 只有 PID 输出和目标转速同向时才叠加前馈，避免反向助推。
         if (feeder_target_speed > 0.0f && feeder_out > 0.0f)
         {
             feeder_out += FEEDER_STATIC_FF_OUTPUT;
@@ -181,6 +213,7 @@ else if (current_control_type == FEEDER_CONTROL_ANGLE)
             feeder_out -= FEEDER_STATIC_FF_OUTPUT;
         }
 
+        // 前馈叠加后再次限幅，保护电机控制输出不超限。
         if (feeder_out > FEEDER_SINGLE_OUTPUT_LIMIT)
         {
             feeder_out = FEEDER_SINGLE_OUTPUT_LIMIT;
@@ -195,6 +228,7 @@ else if (current_control_type == FEEDER_CONTROL_ANGLE)
 
 else if (current_control_type == FEEDER_CONTROL_SPEED)
 {
+    // 连发模式使用速度控制；切入时先同步目标角度，避免目标突变。
     // 刚切换到速度模式时，将目标角度同步为当前累积角度，防止从单发切换连发时
     // feeder_target_angle 还停留在旧值，导致大位置误差 → 先反转再正转
     if (prev_control_type != FEEDER_CONTROL_SPEED)
@@ -223,11 +257,25 @@ else
     prev_control_type = current_control_type;
 
 /********************************************************************************** */
+// 更新摩擦轮 FSM，得到左右摩擦轮目标转速。
 friction_fsm.Update(friction_input, friction_current_speed_left, friction_current_speed_right);
 
 float left_friction_target = friction_fsm.Get_Left_Control_Output();
 float right_friction_target = friction_fsm.Get_Right_Control_Output();
 
+const bool friction_detection_enabled =
+    !force_stop && (left_friction_target != 0.0f || right_friction_target != 0.0f);
+friction_shot_detector.Update(dji3508_state[1].current_a,
+                              friction_detection_enabled,
+                              now_tick_ms);
+const bool friction_shot_confirmed =
+    friction_shot_detector.ConsumeShotConfirmed();
+if (!single_shot_heat_limiter.IsRefereeOnline() && friction_shot_confirmed)
+{
+    single_shot_heat_limiter.NotifyShotFired(heat_limit_bypassed, now_tick_ms);
+}
+
+// 摩擦轮停止时复位速度 PID，并根据当前转速施加反向刹车。
 if (force_stop || (left_friction_target == 0.0f && right_friction_target == 0.0f))
 {
     left_friction_pid.reset();
@@ -276,20 +324,23 @@ else
 friction_motor.setCAN((int16_t)left_out, 2);
 friction_motor.setCAN((int16_t)right_out, 3);
 
+// 一次性发送拨弹轮和左右摩擦轮的最终电流指令。
 friction_motor.sendCAN();
 /**************************************************************************** */
 // VOFA 通道: ch1 拨弹轮目标角度(deg), ch2 拨弹轮累积角度(deg), ch3 拨弹轮当前速度(RPM), ch4 拨弹轮电流(A)
 //            ch5 左摩擦轮转速(RPM), ch6 右摩擦轮转速(RPM)
-//float vofa_data[] = {
-//    feeder_fsm.Get_Control_Output(),
-//    feeder_fsm.Get_Accumulated_Angle(),
-//    feeder_speed,
-//    feeder_iq,
-//    friction_current_speed_left,
-//    friction_current_speed_right,
-//};
-//vofa_sendN(vofa_data, static_cast<uint8_t>(sizeof(vofa_data) / sizeof(vofa_data[0]))); // 发送数据到VOFA
-
+                // VOFA JustFloat: raw heat, control heat, limit, cooling, CAN age,
+                // referee online, shot permission, bypass state, feeder FSM state.
+                vofa_send(
+                    static_cast<float>(refree.getHeat42mm()),
+                    single_shot_heat_limiter.GetEstimatedHeat(),
+                    static_cast<float>(refree.getHeatLimit()),
+                    static_cast<float>(refree.getCoolingValue()),
+                    static_cast<float>(referee_data_age_ms),
+                    refree.isRefereeOnline() ? 1.0f : 0.0f,
+                    feeder_input.single_shot_allowed ? 1.0f : 0.0f,
+                    heat_limit_bypassed ? 1.0f : 0.0f,
+                    static_cast<float>(feeder_fsm.Get_Now_Status_Serial()));
 /****************************************************************************** */
 vTaskDelay(5); // 每5ms执行一次控制循环
     }
@@ -297,6 +348,7 @@ vTaskDelay(5); // 每5ms执行一次控制循环
 
 
 void DJI3508_feedback() {
+    // 将底层电机反馈转换为任务层统一的状态结构。
     for (int i = 0; i < 3; i++) {
         uint8_t motor_id = i + 1; // 电机逻辑 ID 通常从 1 开始
          dji3508_state[i].multi_angle = friction_motor.getAddAngleDeg(motor_id) ; // 获取多圈角度，单位为度

@@ -6,6 +6,7 @@
  */
 
 #include "refree_receive.hpp"
+#include "main.h"
 #include "../user/core/HAL/CAN/can_hal.hpp"
 
 namespace Communication
@@ -24,6 +25,7 @@ GimbalRefree &GimbalRefree::instance()
  *   data[0:1] → cooling_value
  *   data[2:3] → heat_limit
  *   data[4:5] → heat_42mm
+ *   data[6]   → referee_online (1=在线 0=掉线)
  */
 void GimbalRefree::parse(const HAL::CAN::Frame &frame)
 {
@@ -38,7 +40,21 @@ void GimbalRefree::parse(const HAL::CAN::Frame &frame)
     heat_limit_    = (static_cast<uint16_t>(frame.data[2]) << 8) | frame.data[3];
     heat_42mm_     = (static_cast<uint16_t>(frame.data[4]) << 8) | frame.data[5];
 
+    // Byte 6: 裁判系统在线标志 (1=在线 0=掉线)
+    referee_online_ = (frame.data[6] != 0);
+
+    last_receive_tick_ms_ = HAL_GetTick();
     data_received_ = true;
+}
+
+uint32_t GimbalRefree::getDataAgeMs(uint32_t now_tick_ms) const
+{
+    if (!data_received_)
+    {
+        return UINT32_MAX;
+    }
+
+    return static_cast<uint32_t>(now_tick_ms - last_receive_tick_ms_);
 }
 
 } // namespace Communication

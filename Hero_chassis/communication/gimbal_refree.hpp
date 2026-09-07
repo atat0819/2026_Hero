@@ -9,7 +9,8 @@
  *   0x520: [0-1] 枪管冷却值        (uint16_t, 大端)
  *           [2-3] 枪管热量上限      (uint16_t, 大端)
  *           [4-5] 42mm枪管当前热量  (uint16_t, 大端)
- *           [6-7] 保留
+ *           [6]   裁判系统在线标志   (uint8_t, 1=在线 0=掉线)
+ *           [7]   保留
  */
 
 #pragma once
@@ -31,11 +32,13 @@ public:
      * @param cooling_value 枪管每秒冷却值
      * @param heat_limit    枪管热量上限
      * @param heat_42mm     42mm枪管当前热量
+     * @param ref_online    裁判系统在线标志 (1=在线 0=掉线)
      * @return HAL_OK / HAL_ERROR
      */
     HAL_StatusTypeDef send(uint16_t cooling_value,
                            uint16_t heat_limit,
-                           uint16_t heat_42mm);
+                           uint16_t heat_42mm,
+                           uint8_t ref_online);
 
 private:
     static constexpr uint32_t TX_ID = 0x520;

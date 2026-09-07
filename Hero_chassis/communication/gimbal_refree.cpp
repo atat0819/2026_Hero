@@ -13,7 +13,8 @@ namespace Communication
 
 HAL_StatusTypeDef GimbalRefree::send(uint16_t cooling_value,
                                       uint16_t heat_limit,
-                                      uint16_t heat_42mm)
+                                      uint16_t heat_42mm,
+                                      uint8_t ref_online)
 {
     HAL::CAN::Frame frame = {};
 
@@ -34,8 +35,10 @@ HAL_StatusTypeDef GimbalRefree::send(uint16_t cooling_value,
     frame.data[4] = (heat_42mm >> 8) & 0xFF;
     frame.data[5] = heat_42mm & 0xFF;
 
-    // Byte 6-7: 保留
-    frame.data[6] = 0;
+    // Byte 6: 裁判系统在线标志 (1=在线 0=掉线)
+    frame.data[6] = ref_online ? 1 : 0;
+
+    // Byte 7: 保留
     frame.data[7] = 0;
 
     auto &can_bus = HAL::CAN::get_can_bus_instance();

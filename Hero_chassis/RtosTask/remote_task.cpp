@@ -224,7 +224,8 @@ extern "C" void remote_task(void *argument)
     // ---- 7. 主循环 ----
     for (;;)
     {
-        // 遥控器断连检测（可在此处扩展）
+        // 裁判系统掉线检测（超时1000ms无数据判定掉线，内部会更新RM_RefereeSystemDirFlag并重连DMA）
+        RM_RefereeSystem::RM_RefereeSystemDir();
         osDelay(1);
     }
 }

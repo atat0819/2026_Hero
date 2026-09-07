@@ -32,20 +32,21 @@ public:
     /// 右键消抖后的原始状态
     bool IsRightButtonHeld() const { return right_button_confirmed_; }
 
-    /// 右键按住超过 2 秒 → 视觉模式
+    /// 右键按住超过 0.3 秒 → 视觉模式
     bool IsVisionMode() const { return vision_mode_; }
 
     /// 左键消抖后是否按下
     bool IsLeftButtonPressed() const { return left_button_confirmed_; }
 
-    /// 左右键同时按下 → 发射触发（电平判断，任何模式下均可开火，
+    /// 左键按下 → 发射触发（电平判断，任何模式下均可开火，
     /// 与视觉模式解耦——不需要先进视觉就能点射）
     bool IsFireTriggered() const {
-        return IsRightButtonHeld() && IsLeftButtonPressed();
+        return IsLeftButtonPressed();
     }
 
     /// 键盘位掩码（通过 CAN2 发给底盘）
     uint16_t GetKeyboardMask() const { return keyboard_mask_; }
+    bool IsHeatLimitBypassed() const { return heat_limit_bypassed_; }
 
 private:
     /// @brief 通用消抖（tick 差值法）：输入稳定超过 DEBOUNCE_THRESHOLD 后确认状态
@@ -72,6 +73,11 @@ private:
     bool prev_confirmed_t_ = false;
     bool prev_raw_t_ = false;
     bool confirmed_t_ = false;
+    bool heat_limit_bypassed_ = false;
+    bool prev_confirmed_v_ = false;
+    bool prev_raw_v_ = false;
+    bool confirmed_v_ = false;
+    uint32_t stable_since_v_ = 0;
     uint32_t stable_since_t_ = 0;   // G 键输入稳定的起始 tick
 
     // 鼠标右键
@@ -90,7 +96,7 @@ private:
     uint16_t keyboard_mask_ = 0;
 
     static constexpr uint32_t DEBOUNCE_THRESHOLD    = 30;    // 消抖 30ms
-    static constexpr uint32_t VISION_HOLD_THRESHOLD = 2000;  // 视觉延时 2000ms
+    static constexpr uint32_t VISION_HOLD_THRESHOLD = 300;   // 视觉延时 300ms
 };
 
 // 全局键鼠输入状态机实例（定义于 input_dispatcher.cpp），

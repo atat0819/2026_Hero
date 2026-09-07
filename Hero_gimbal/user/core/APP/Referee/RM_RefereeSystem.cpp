@@ -1,8 +1,7 @@
 #include "RM_RefereeSystem.h"
-#include "../User/core/BSP/Common/StateWatch/state_watch.hpp"
+#include "../../BSP/Common/StateWatch/state_watch.hpp"
 #include "memory"
 #include "string.h"
-#define RM_RefereeSystemHuart huart6
 using namespace RM_RefereeSystem;
 using namespace RM_RefereeSystemCRC;
 // 死亡时间
@@ -21,6 +20,9 @@ RM_RefereeSystemData_t RM_RefereeSystemData01 = {0};
 ext_game_robot_status_t ext_power_heat_data_0x0201 = {0};
 // 0x0202 实时功率热量数据
 ext_power_heat_data_t ext_power_heat_data_0x0202 = {0};
+volatile uint8_t referee_0202_raw_heat[2] = {0, 0};
+volatile uint16_t referee_0202_heat_after_memcpy = 0;
+volatile uint16_t referee_0202_data_length = 0;
 // 0x0303 机器人间交互数据
 map_command_t map_command_0x0303 = {0};
 
@@ -29,13 +31,13 @@ uint8_t tx_buf[128] = {0};
 
 uint8_t daohang_tx_buf[128] = {0};
 
-// ==================== 全局作用域：UART6 DMA 接收缓冲区 ====================
-HAL::UART::Data uart6_rx_data;           // UART6 DMA 接收数据封装
-uint8_t referee_buffer[512] = {0};       // 裁判系统 DMA 接收缓冲区
+// 引用 remote_task.cpp 全局作用域定义的变量
+extern HAL::UART::Data uart6_rx_data;
+extern uint8_t referee_buffer[512];
 
 namespace RM_RefereeSystem
 {
-// 初始化
+// 初始化（DMA+空闲模式由 remote_task 管理，此处保留用于断连重连）
 void RM_RefereeSystemInit()
 {
     uart6_rx_data.buffer = referee_buffer;
@@ -269,7 +271,7 @@ ext_client_custom_character_t RM_RefereeSystemSetStr(char *name, uint32_t layer,
 void RM_RefereeSystemDelete(const char operate, const char number)
 {
     // 等待上一次发送完成
-    while(HAL_UART_GetState(&RM_RefereeSystemHuart) != HAL_UART_STATE_READY);
+    while(HAL_UART_GetState(HAL::UART::get_uart_bus_instance().get_uart6().get_handle()) != HAL_UART_STATE_READY);
 
     static uint8_t seq = 0;
     RM_RefereeSystemData_t RM_RefereeSystemDataTemp = {0};
@@ -295,13 +297,14 @@ void RM_RefereeSystemDelete(const char operate, const char number)
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL_UART_Transmit_DMA(&RM_RefereeSystemHuart, tx_buf, sizeof(tx_buf)); // 统一使用DMA
+    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制一个图形
 void RM_RefereeSystemSendData1(const graphic_data_struct_t graphic_data_struct)
 {
     // 等待上一次发送完成
-    while(HAL_UART_GetState(&RM_RefereeSystemHuart) != HAL_UART_STATE_READY);
+    while(HAL_UART_GetState(HAL::UART::get_uart_bus_instance().get_uart6().get_handle()) != HAL_UART_STATE_READY);
 
     static uint8_t seq = 0;
     RM_RefereeSystemData_t RM_RefereeSystemDataTemp = {0};
@@ -325,13 +328,14 @@ void RM_RefereeSystemSendData1(const graphic_data_struct_t graphic_data_struct)
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL_UART_Transmit_DMA(&RM_RefereeSystemHuart, tx_buf, sizeof(tx_buf)); // 统一使用DMA
+    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制1,2,5,7个图形
 void RM_RefereeSystemSendDataN(const graphic_data_struct_t graphic_data_struct[], int size)
 {
     // 等待上一次发送完成
-    while(HAL_UART_GetState(&RM_RefereeSystemHuart) != HAL_UART_STATE_READY);
+    while(HAL_UART_GetState(HAL::UART::get_uart_bus_instance().get_uart6().get_handle()) != HAL_UART_STATE_READY);
 
     static uint8_t seq = 0;
     RM_RefereeSystemData_t RM_RefereeSystemDataTemp = {0};
@@ -387,13 +391,14 @@ void RM_RefereeSystemSendDataN(const graphic_data_struct_t graphic_data_struct[]
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL_UART_Transmit_DMA(&RM_RefereeSystemHuart, tx_buf, sizeof(tx_buf));
+    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制字符串
 void RM_RefereeSystemSendStr(const ext_client_custom_character_t ext_client_custom_character)
 {
     // 等待上一次发送完成
-    while(HAL_UART_GetState(&RM_RefereeSystemHuart) != HAL_UART_STATE_READY);
+    while(HAL_UART_GetState(HAL::UART::get_uart_bus_instance().get_uart6().get_handle()) != HAL_UART_STATE_READY);
 
     static uint8_t seq = 0;
     RM_RefereeSystemData_t RM_RefereeSystemDataTemp = {0};
@@ -421,7 +426,8 @@ void RM_RefereeSystemSendStr(const ext_client_custom_character_t ext_client_cust
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL_UART_Transmit_DMA(&RM_RefereeSystemHuart, tx_buf, sizeof(tx_buf)); // 统一使用DMA
+    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 
 /*typedef __packed struct
@@ -438,7 +444,7 @@ map_robot_data_t map_robot_data;
 void RM_daohangtx(const map_robot_data_t map_robot_data)
 {
     // 等待上一次发送完成
-    while(HAL_UART_GetState(&RM_RefereeSystemHuart) != HAL_UART_STATE_READY);
+    while(HAL_UART_GetState(HAL::UART::get_uart_bus_instance().get_uart6().get_handle()) != HAL_UART_STATE_READY);
 
     static uint8_t seq = 0;
     RM_RefereeSystemData_t RM_RefereeSystemDataTemp = {0};
@@ -460,7 +466,8 @@ void RM_daohangtx(const map_robot_data_t map_robot_data)
     // 为了保险，我先假设你是要在外部发，或者这里漏了。
     // 但既然你让我改 Refereee，我就顺手把 Transmit 补上吧，或者至少把 seq 加上
     
-    HAL_UART_Transmit_DMA(&RM_RefereeSystemHuart, rrrdata, sizeof(rrrdata)-5); // 稍微估算下长度，或者 sizeof(rrrdata)
+    HAL::UART::Data nav_data{rrrdata, sizeof(rrrdata) - 5};
+HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(nav_data); // 稍微估算下长度，或者 sizeof(rrrdata)
     // 注意：rrrdata 定义是 20 字节，可能不够长？
     // 原代码里 rrrdata[20] 初始化了一堆 hex，这里又被 memcpy 覆盖了...
     // 我暂时保持原样逻辑，只加 seq 和 busy wait
@@ -486,12 +493,16 @@ void RM_daohangtxParsea(uint8_t *data)
 // 数据解析
 void RM_RefereeSystemParseData(uint8_t *RM_pDatas, int size)
 {
+    if (RM_pDatas == nullptr || size < 9 || RM_pDatas[0] != 0xA5)
+        return;
+
     RM_RefereeSystemData.SOF = RM_pDatas[0];
     RM_RefereeSystemData.data_length = RM_pDatas[1] | RM_pDatas[2] << 8;
     RM_RefereeSystemData.seq = RM_pDatas[3];
     RM_RefereeSystemData.CRC8 = RM_pDatas[4];
     RM_RefereeSystemData.cmd_id = RM_pDatas[5] | RM_pDatas[6] << 8;
-    if (RM_RefereeSystemData.data_length > 50)
+    if (RM_RefereeSystemData.data_length > sizeof(RM_RefereeSystemData.data) ||
+        size < CRC16LEN(RM_RefereeSystemData.data_length))
         return;
     for (uint16_t i = 0; i < RM_RefereeSystemData.data_length; i++)
     {
@@ -507,8 +518,30 @@ void RM_RefereeSystemParseData(uint8_t *RM_pDatas, int size)
         memcpy(&ext_power_heat_data_0x0201, (void *)RM_RefereeSystemData.data, sizeof(ext_power_heat_data_0x0201));
         break;
     case 0x0202:
-        memcpy(&ext_power_heat_data_0x0202, (void *)RM_RefereeSystemData.data, sizeof(ext_power_heat_data_0x0202));
+    {
+        referee_0202_data_length = RM_RefereeSystemData.data_length;
+        // V2.0.0协议中，42mm热量位于偏移12、13，0x0202总长度为14字节。
+        const uint16_t copy_length =
+            (RM_RefereeSystemData.data_length < sizeof(ext_power_heat_data_0x0202))
+                ? RM_RefereeSystemData.data_length
+                : sizeof(ext_power_heat_data_0x0202);
+        memset(&ext_power_heat_data_0x0202, 0, sizeof(ext_power_heat_data_0x0202));
+        memcpy(&ext_power_heat_data_0x0202,
+               (void *)RM_RefereeSystemData.data,
+               copy_length);
+        if (RM_RefereeSystemData.data_length >= 14)
+        {
+            referee_0202_raw_heat[0] = RM_RefereeSystemData.data[12];
+            referee_0202_raw_heat[1] = RM_RefereeSystemData.data[13];
+        }
+        else
+        {
+            referee_0202_raw_heat[0] = 0;
+            referee_0202_raw_heat[1] = 0;
+        }
+        referee_0202_heat_after_memcpy = ext_power_heat_data_0x0202.shooter_id1_42mm_cooling_heat;
         break;
+    }
     case 0x0303:
         memcpy(&map_command_0x0303, (void *)RM_RefereeSystemData.data, sizeof(map_command_0x0303));
         break;
@@ -555,7 +588,15 @@ void RM_RefereeSystemGetData(uint8_t byte)
     case STATE_LEN_HIGH:
         RxBuffer[RxIndex++] = byte;
         DataLen |= (byte << 8);
-        State = STATE_SEQ;
+        // 完整帧长度 = 5字节帧头 + 2字节命令码 + data + 2字节CRC16。
+        if (DataLen <= (sizeof(RxBuffer) - 9))
+        {
+            State = STATE_SEQ;
+        }
+        else
+        {
+            State = STATE_SOF;
+        }
         break;
 
     case STATE_SEQ:
@@ -643,12 +684,20 @@ bool RM_RefereeSystemDir()
     }
     return RM_RefereeSystemDirFlag;
 }
-// 解析
+// 解析（逐字节，兼容旧接口）
 void RM_RefereeSystemParse(const uint8_t *data)
 {
-    // 更新断连时间
     dirTime.UpdateLastTime();
-    // 获取解析数据
     RM_RefereeSystemGetData(*data);
+}
+// 解析（批量，DMA+空闲模式用）
+void RM_RefereeSystemParse(const uint8_t *data, uint16_t size)
+{
+    if (data == nullptr || size == 0) return;
+    dirTime.UpdateLastTime();
+    for (uint16_t i = 0; i < size; i++)
+    {
+        RM_RefereeSystemGetData(data[i]);
+    }
 }
 } // namespace RM_RefereeSystem

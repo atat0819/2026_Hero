@@ -194,6 +194,7 @@ static bool IMU_Fault_Protection(float &yaw_angle, float &yaw_speed,float &pitch
 
 extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
+    // CAN1 接收中断：读取底盘/拨弹轮/摩擦轮等电机反馈帧。
   	HAL::CAN::Frame frame;   
 
     if (hcan->Instance == CAN1)
@@ -205,6 +206,7 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
 extern "C" void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
+    // CAN2 接收中断：清空 FIFO，解析云台电机反馈和裁判系统热量帧。
     HAL::CAN::Frame frame;
 
     if (hcan->Instance == CAN2)
@@ -220,6 +222,7 @@ extern "C" void HAL_CAN_RxFifo1MsgPendingCallback(CAN_HandleTypeDef *hcan)
 }
 
 extern "C" void HAL_CAN_ErrorCallback(CAN_HandleTypeDef *hcan) {
+    // CAN 错误回调：清除错误状态；CAN1 同时启用总线离线自动恢复。
     if (hcan->Instance == CAN2) {
         // 如果发生溢出 (ErrorCode & HAL_CAN_ERROR_RX_FOV1)
         // 必须重启 CAN 接收或清除错误位
@@ -247,13 +250,16 @@ float pitch_ude_output = 0.0f;
 float pitch_last_control_output = 0.0f;
 volatile uint8_t gimbal_remote_offline = 0;
 
-void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6);
+void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6,
+               float x7, float x8, float x9);
 void vofa_sendN(const float *data, uint8_t count);
 
 
 extern "C" void can_send_task(void *argument)
 {
+    // CAN 任务负责初始化总线、注册反馈回调，并周期性运行云台控制。
         // 等待裁判系统就位（约需5秒），确保电机上电前裁判系统已就绪
+    // 等待其他任务和通信外设完成上电初始化。
     osDelay(1000);
 
 /*********************************************************************************** */
@@ -290,6 +296,7 @@ static uint16_t startup_protect = 0; // 上电保护计数器
 	HAL::CAN::get_can_bus_instance(); // 触发 CAN bus 初始化：HAL_CAN_Start + 激活中断通知
 	    auto &can1 = HAL::CAN::get_can_bus_instance().get_device(HAL::CAN::CanDeviceId::HAL_Can1);
         auto &can2 = HAL::CAN::get_can_bus_instance().get_device(HAL::CAN::CanDeviceId::HAL_Can2);
+    // CAN1：接收底盘/拨弹轮/摩擦轮电机反馈。
     can1.register_rx_callback([](const HAL::CAN::Frame &frame) {
         if (frame.id == 0x142)
     {
@@ -302,6 +309,7 @@ static uint16_t startup_protect = 0; // 上电保护计数器
     }
     });
 
+    // CAN2：接收云台电机反馈和裁判系统热量数据。
     can2.register_rx_callback([](const HAL::CAN::Frame &frame) {
         if (frame.id == 0x141)
         {
@@ -333,6 +341,7 @@ for (uint32_t wait = 0; wait < 200; wait++)
 }
 
 // 读电机状态（此时CAN已跑了一段时间，电机数据可靠）
+    // CAN 已运行一段时间后读取初始电机反馈，建立可靠基准。
 ControlTask();
 
 // 设置初始目标（此时IMU也收敛了）
@@ -384,6 +393,7 @@ ImuData_user.pitch = imu.GetAngle(1);
 yaw_target_angle = ImuData_user.yaw;
 pitch_target_angle = ImuData_user.pitch;
 
+    // 主循环：采集输入、更新状态机、计算控制量并发送 CAN。
     for(;;)
     {
          int32_t mouse_delta_x = 0;
@@ -443,6 +453,7 @@ pitch_target_angle = ImuData_user.pitch;
         RemoteData.keyboard   = remoteController.get_keyboard();
 
         // [新增] 更新 InputDispatcher 状态机
+         // 将原始遥控器数据转换为统一的遥控器/键鼠输入状态。
         input_dispatcher.Update(
             RemoteData.s1,
             RemoteData.s2,
@@ -467,10 +478,12 @@ ImuData_user.gyro_z = imu.GetGyro(2); // 使用原始陀螺仪数据进行滤波
 /******************************************************************** */
 // 1. 核心控制指令：直接脱离 switch-case，每 1ms 循环必发！
 // 这样底盘能接收到最高频、最实时的坐标方向
-YawOffset_SendToCan2(); 
+ // 高频发送云台偏移，保证底盘及时获得最新姿态补偿数据。
+ YawOffset_SendToCan2(); 
 
 // 2. 其他辅助数据：使用 switch-case 分频发送，避免 CAN 总线拥堵
-switch (can2_tick % 10) 
+ // 辅助数据分频发送，降低 CAN 总线占用。
+ switch (can2_tick % 10) 
 {
     case 0:
         // 云台 IMU 数据改成 10ms 发送一次（对底盘来说足够了）
@@ -506,11 +519,13 @@ if ((can2_tick % 20) == 19)
     last_s2 = RemoteData.s2;
 }
 
-can2_tick++;/************************************************************************************** */
+ // tick 用于分频发送和周期任务调度。
+ can2_tick++;/************************************************************************************** */
 /************************************************************************************** */
        ControlTask(); // 读取2个电机的数据
 
-bool imu_fault = IMU_Fault_Protection(yaw_current_angle, yaw_current_speed,
+ // IMU 异常时由保护函数切换到编码器反馈控制。
+ bool imu_fault = IMU_Fault_Protection(yaw_current_angle, yaw_current_speed,
                      pitch_current_angle, pitch_current_speed);
 
 /************************************************************************************** */
@@ -604,7 +619,8 @@ if (pitch_gimbal_fsm.Take_Mode_Changed_Flag() != 0U)
 yaw_target_angle = yaw_gimbal_fsm.Get_Target_Angle();
 pitch_target_angle = pitch_gimbal_fsm.Get_Target_Angle();
 
-yaw_error = yaw_target_angle - yaw_current_angle;
+ // 计算目标与反馈误差，作为角度环输入。
+ yaw_error = yaw_target_angle - yaw_current_angle;
 
 pitch_error = pitch_target_angle - pitch_current_angle;
 while (pitch_error > 180.0f)  pitch_error -= 360.0f;
@@ -615,7 +631,8 @@ yaw_speed_ff_friction = 0.0f;
 yaw_speed_ff_inertia = 0.0f;
 
 /********************************************************************************* */
-if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP )
+ // yaw 停止模式：清零输出并复位各控制器状态。
+ if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP )
 {
     yaw_target_speed = 0.0f;
     yaw_control_output = 0.0f;
@@ -629,7 +646,8 @@ if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP )
     yaw_version_speed_pid.reset();
     yaw_speed_dynamics_ff.ResetState(0.0f);
 }
-else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
+ // yaw 角度模式：角度环产生目标速度，速度环和前馈共同产生力矩。
+ else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
 {
     if (yaw_mode == GIMBAL_MODE_VISION)
     {
@@ -671,7 +689,8 @@ else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault
         yaw_control_output = yaw_speed_pid_output + yaw_speed_ff_output;
     }
 }
-else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_fault)
+ // yaw 速度模式或 IMU 故障降级：直接使用速度环控制。
+ else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_fault)
 {
     // 正常速度模式 或 IMU故障降级：直驱单速度环
     // 键鼠/遥控器单速度环分开调参（is_keymouse 判定统一走 InputDispatcher）
@@ -713,7 +732,8 @@ else if (yaw_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_fault)
     }
 }
 /****************************************************************************************** */
-if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP)
+ // pitch 停止模式：清零输出并复位积分、前馈和观测器状态。
+ if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP)
 {
     pitch_target_speed = 0.0f;
     pitch_control_output = 0.0f;
@@ -728,7 +748,8 @@ if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP)
     pitch_ude.ResetState(pitch_current_speed);
     pitch_ude_output = 0.0f;
 }
-else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
+ // pitch 角度模式：角度环、速度环、重力补偿和摩擦补偿叠加。
+ else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
 {
     if (pitch_mode == GIMBAL_MODE_VISION)
     {
@@ -761,7 +782,8 @@ else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fau
           + pitch_gravity_ff.getFeedforward();
     }
 }
-else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_fault)
+ // pitch 速度模式或 IMU 故障降级：速度环继续提供可控输出，并保留重力补偿。
+ else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_fault)
 {
     // 正常速度模式 或 IMU故障降级：直驱单速度环
     // 键鼠/遥控器单速度环分开调参（is_keymouse 判定统一走 InputDispatcher）
@@ -804,6 +826,7 @@ else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_SPEED || imu_faul
 
 if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
 {
+        // UDE 仅在角度闭环且 IMU 正常时工作，补偿未建模扰动。
     pitch_ude.UDE_Update(pitch_last_control_output, pitch_current_speed);
     pitch_ude_output = pitch_ude.getOutput();
     pitch_control_output += pitch_ude_output;
@@ -829,14 +852,14 @@ else
         
             if ((can2_tick % 10) == 0)
             {
-                vofa_send(
-                    yaw_target_angle,       // ch1: pitch target angle
-                    yaw_current_angle,      // ch2: pitch feedback angle
-                    yaw_target_speed,              // ch3: pitch angle error
-                    yaw_current_speed,       // ch4: pitch target speed
-                    pitch_current_speed,      // ch5: pitch feedback speed
-                    pitch_control_output      // ch6: final pitch torque command
-                );
+                // vofa_send(
+                //     yaw_target_angle,       // ch1: pitch target angle
+                //     yaw_current_angle,      // ch2: pitch feedback angle
+                //     yaw_target_speed,              // ch3: pitch angle error
+                //     yaw_current_speed,       // ch4: pitch target speed
+                //     pitch_current_speed,      // ch5: pitch feedback speed
+                //     pitch_control_output      // ch6: final pitch torque command
+                // );
                 // // VOFA channels for yaw tuning.
                 // float vofa_data[] = {
                 //     yaw_target_angle,                              // ch1: yaw angle command
@@ -928,7 +951,8 @@ void vofa_sendN(const float *data, uint8_t count)
 // uint8_t send_str2[sizeof(float) * 7]; // 6个float数据 + 4字节帧尾（28字节）
 
 // 开vofa软件的justfloat模式
-void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6)
+void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6,
+               float x7, float x8, float x9)
 {
     const uint8_t sendSize = sizeof(float); // 单浮点数占4字节
 
@@ -939,14 +963,23 @@ void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6)
     *((float*)&send_str2[sendSize * 3]) = x4;
     *((float*)&send_str2[sendSize * 4]) = x5;
     *((float*)&send_str2[sendSize * 5]) = x6;
+    *((float*)&send_str2[sendSize * 6]) = x7;
+    *((float*)&send_str2[sendSize * 7]) = x8;
+    *((float*)&send_str2[sendSize * 8]) = x9;
 
     // 写入帧尾（协议要求 0x00 0x00 0x80 0x7F）
     *((uint32_t*)&send_str2[sizeof(float) * 6]) = 0x7F800000; // 小端存储为 00 00 80 7F
 
-    HAL::UART::Data vofa_tx_data{send_str2, sizeof(float) * 7};
+    // Overwrite the legacy marker, then write the sole frame tail after channel 9.
+    *((float*)&send_str2[sendSize * 6]) = x7;
+    *((float*)&send_str2[sendSize * 7]) = x8;
+    *((float*)&send_str2[sendSize * 8]) = x9;
+    *((uint32_t*)&send_str2[sizeof(float) * 9]) = 0x7F800000;
+    HAL::UART::Data vofa_tx_data{send_str2, sizeof(float) * 10};
     HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(vofa_tx_data);
 }
 
+ // 读取云台电机的角度、速度、电流和温度，供控制环使用。
  void ControlTask() {
     for (int i = 0; i < 2; i++) {
         uint8_t motor_id = i + 1; // 电机逻辑 ID 通常从 1 开始

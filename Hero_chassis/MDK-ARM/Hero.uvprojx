@@ -1014,11 +1014,6 @@
               <FileType>8</FileType>
               <FilePath>..\RtosTask\remote_task.cpp</FilePath>
             </File>
-            <File>
-              <FileName>chassis_keyboard_fsm.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>..\fsm\chassis_keyboard_fsm.cpp</FilePath>
-            </File>
           </Files>
         </Group>
         <Group>
@@ -1103,6 +1098,16 @@
               <FileName>chassis_fsm.hpp</FileName>
               <FileType>9</FileType>
               <FilePath>..\fsm\chassis_fsm.hpp</FilePath>
+            </File>
+            <File>
+              <FileName>chassis_keyboard_fsm.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\fsm\chassis_keyboard_fsm.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>chassis_keyboard_fsm.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\fsm\chassis_keyboard_fsm.hpp</FilePath>
             </File>
           </Files>
         </Group>

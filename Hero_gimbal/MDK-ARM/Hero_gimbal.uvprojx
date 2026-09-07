@@ -885,6 +885,26 @@
               <FilePath>..\user\core\Alg\fire_control\fire_control.hpp</FilePath>
             </File>
             <File>
+              <FileName>single_shot_heat_limiter.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\user\core\Alg\fire_control\single_shot_heat_limiter.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>single_shot_heat_limiter.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\user\core\Alg\fire_control\single_shot_heat_limiter.hpp</FilePath>
+            </File>
+            <File>
+              <FileName>friction_shot_detector.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\user\core\Alg\fire_control\friction_shot_detector.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>friction_shot_detector.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\user\core\Alg\fire_control\friction_shot_detector.hpp</FilePath>
+            </File>
+            <File>
               <FileName>Feedforward.hpp</FileName>
               <FileType>5</FileType>
               <FilePath>..\user\core\Alg\Feedforward\Feedforward.hpp</FilePath>

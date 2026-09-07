@@ -1,6 +1,6 @@
 #pragma once
-#include "../User/core/HAL/UART/uart_hal.hpp"
-#include "../User/core/APP/Referee/RM_RefereeSystemCRC.h"
+#include "../../HAL/UART/uart_hal.hpp"
+#include "RM_RefereeSystemCRC.h"
 #define Win_W (1920)
 #define Win_H (1080)
 namespace RM_RefereeSystem
@@ -57,6 +57,7 @@ struct __attribute__((packed)) ext_game_robot_status_t
 	uint16_t shooter_barrel_cooling_value;   // 机器人枪口每秒冷却值
 	uint16_t shooter_barrel_heat_limit;      // 机器人枪口热量上限
 	uint16_t chassis_power_limit;            // 机器人底盘功率上限 (单位: W)
+	float bullet_speed_limit;                // 机器人射击初速度上限 (单位: m/s)
 	uint8_t power_management_gimbal_output : 1;  // 云台口输出是否开启 (0:关 1:开)
 	uint8_t power_management_chassis_output : 1; // 底盘口输出是否开启 (0:关 1:开)
 	uint8_t power_management_shooter_output : 1; // 发射机构口输出是否开启 (0:关 1:开)
@@ -65,13 +66,12 @@ struct __attribute__((packed)) ext_game_robot_status_t
 //0x0202 实时功率热量数据
 struct __attribute__((packed)) ext_power_heat_data_t
 {
-	uint16_t chassis_volt;                   // 底盘输入电压 (单位: mV)
-	uint16_t chassis_current;                // 底盘输入电流 (单位: mA)
-	float chassis_power;                     // 底盘实时功率 (单位: W)
+	uint16_t reserved_0;                    // 保留位
+	uint16_t reserved_1;                    // 保留位
+	float reserved_2;                       // 保留位
 	uint16_t chassis_power_buffer;           // 底盘缓冲能量 (单位: J) (缓冲能量 < 0 时会扣血)
-	uint16_t shooter_id1_17mm_cooling_heat;  // 1号17mm枪口当前热量
-	uint16_t shooter_id2_17mm_cooling_heat;  // 2号17mm枪口当前热量
-	uint16_t shooter_id1_42mm_cooling_heat;  // 1号42mm枪口当前热量
+	uint16_t shooter_id1_17mm_cooling_heat;  // 17mm发射机构当前热量
+	uint16_t shooter_id1_42mm_cooling_heat;  // 42mm发射机构当前热量
 };
 
 //0x0301 机器人间交互数据
@@ -169,8 +169,10 @@ graphic_data_struct_t RM_RefereeSystemSetInt(char* name,uint32_t layer,int32_t x
 ext_client_custom_character_t RM_RefereeSystemSetStr(char* name,uint32_t layer,char* str,uint32_t start_x,uint32_t start_y);
 //断连
 bool RM_RefereeSystemDir();
-//解析
+//解析（逐字节，兼容旧接口）
 void RM_RefereeSystemParse(const uint8_t *data);
+//解析（批量，DMA+空闲模式用）
+void RM_RefereeSystemParse(const uint8_t *data, uint16_t size);
 }
 //单字节数据
 extern uint8_t RM_RefereeSystemp8Data;
@@ -180,6 +182,10 @@ extern bool RM_RefereeSystemDirFlag;
 extern RM_RefereeSystem::ext_game_robot_status_t ext_power_heat_data_0x0201;
 //0x0202 实时功率热量数据
 extern RM_RefereeSystem::ext_power_heat_data_t ext_power_heat_data_0x0202;
+// 42mm热量诊断：原始字节、memcpy后的字段
+extern volatile uint8_t referee_0202_raw_heat[2];
+extern volatile uint16_t referee_0202_heat_after_memcpy;
+extern volatile uint16_t referee_0202_data_length;
 //0x0301 机器人间交互数据
 extern RM_RefereeSystem::graphic_data_struct_t graphic_data_struct_0x0301;
 //0x0303 机器人间交互数据
@@ -190,7 +196,3 @@ extern RM_RefereeSystem::map_command_t map_command_0x0303;
 extern uint8_t tx_buf[128];
 extern uint8_t rrrdata[25];
 extern uint8_t daohang_tx_buf[128];
-
-// UART6 DMA 接收 (全局作用域 → 匹配 ::uart6_rx_data / ::referee_buffer)
-extern HAL::UART::Data uart6_rx_data;
-extern uint8_t referee_buffer[512];

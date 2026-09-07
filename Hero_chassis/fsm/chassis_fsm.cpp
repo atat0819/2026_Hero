@@ -158,14 +158,6 @@ float Chassis_FSM::Get_follow_wz_cmd(float yaw_offset_rad)
 					yaw_offset_rad += 2 * 3.14159265f;
 				}
 
-        // 偏移超过 ±90°，说明后方更近，翻转 180° 跟随后方
-        if (yaw_offset_rad >  1.5707963267f)
-				{
-            yaw_offset_rad -= 3.14159265f;
-				}
-        else if (yaw_offset_rad < -1.5707963267f)
-				{yaw_offset_rad += 3.14159265f;
-				}
         if (fabsf(yaw_offset_rad) < DEADZONE)
         {
             follow_pid.reset();

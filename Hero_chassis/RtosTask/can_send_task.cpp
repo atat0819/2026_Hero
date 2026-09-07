@@ -57,6 +57,8 @@ Communication::SuperCapacitor supercap(500); // 500ms 超时阈值
 
 // 裁判系统→云台转发实例
 Communication::GimbalRefree gimbal_refree;
+// CAN发送前的42mm热量诊断值
+volatile uint16_t heat_42mm = 0;
 
 	// 1. 定义物理常数（根据你的麦轮实际参数修改）
 	const float wheel_azimuth[4] = {-M_PI/4, M_PI/4, -M_PI/4, M_PI/4}; // 麦克纳姆轮上那些**小辊子（Roller）**相对于轮轴的偏转角度
@@ -74,8 +76,8 @@ Communication::GimbalRefree gimbal_refree;
 
 // vx/vy 斜坡规划 (防功率尖峰/麦轮打滑), 反馈同步用 FK 实测底盘速度; w 方向不规划, 保持转向响应
 // 斜率单位: 每控制周期增量, 1kHz 循环下 0.008 ≈ 8 m/s² 加速度
-Alg::Utility::SlopePlanning ramp_vx(0.006f, 0.0054f);
-Alg::Utility::SlopePlanning ramp_vy(0.0045f, 0.0037f);
+Alg::Utility::SlopePlanning ramp_vx(100.0f, 100.0f);
+Alg::Utility::SlopePlanning ramp_vy(100.0f, 100.0f);
 
 
 // 模板参数 <N> 表示电机数量
@@ -379,7 +381,6 @@ osDelay(500);
         }
          chassis_fsm.Get_Follow_PID().reset();
   ChassisMotorSendCANChecked();
-  continue; // 跳过本次循环，直接进入下一次循环
     }
     else if (!keyboard_mode &&
              gimbalChassis_communicate.vx == -1 &&
@@ -393,7 +394,6 @@ osDelay(500);
         }
          chassis_fsm.Get_Follow_PID().reset();
  ChassisMotorSendCANChecked();
-  continue; // 跳过本次循环，直接进入下一次循环
     }
     else {
              ControlTask(); // 获取电机当前数据并更新全局 变量
@@ -437,7 +437,6 @@ osDelay(500);
     //     vofa_send9(P_in, omega, I, sweep_target, P_est, 0.0f, 0.0f, 0.0f, 0.0f);
 
     //     osDelay(1);
-    //     continue; // 跳过正常遥控逻辑
     //                 }
             // ==================== 校准模式结束 ====================
 
@@ -481,7 +480,7 @@ if (chassis_fsm.Get_Mode() == CHASSIS_GYRO_SPIN ||
     (keyboard_cmd.valid &&
      (keyboard_cmd.gyro_enabled || keyboard_cmd.follow_enabled)))
 {
-    phase_comp = (-0.007f * wz_cmd);  // 逆时针转为正，顺时针转为负
+    phase_comp = (0.01f * wz_cmd);  // 逆时针转为正，顺时针转为负
 }
             // --- A. 运动学逆解算：底盘速度 -> 4个轮子的目标转速 ---
             // 直接解算遥控器给出的目标值
@@ -520,9 +519,9 @@ if (chassis_fsm.Get_Mode() == CHASSIS_STOP)
    chassis_vx_filter.Reset(0.0f);
    chassis_vy_filter.Reset(0.0f);
    ChassisMotorSendCANChecked();
-osDelay(1);
-   continue;
-}
+ }
+ else
+ {
 /**************************************************************** */
           // --- 斜坡规划: 先采集轮速并更新 FK 作为反馈 ---
           current_speed_rads[0] = chassis_motor.getVelocityRads(1) / 19.0f; // 轮轴转速 (rad/s)
@@ -562,7 +561,7 @@ osDelay(1);
 	    power_strategy.Update(
 	        supercap.isOnline(),                              // 超电在线状态
 	        !RM_RefereeSystemDirFlag,                         // 裁判系统在线
-	        80,//(float)ext_power_heat_data_0x0202.chassis_power_limit,  // 裁判功率上限 (W)
+	        100,//(float)ext_power_heat_data_0x0202.chassis_power_limit,  // 裁判功率上限 (W)
 	        (float)ext_power_heat_data_0x0202.chassis_power_buffer, // 缓冲能量 (J)
 	        supercap.getEnergy()                              // 超电剩余能量 (J)
 	    );
@@ -666,6 +665,7 @@ vofa_send10(
  //HAL_UART_Transmit_DMA(&huart6, (const uint8_t*)&yaw_offset_rad, sizeof(yaw_offset_rad));
 
     }
+ }
         
 
 
@@ -675,7 +675,8 @@ vofa_send10(
         gimbal_refree.send(
             ext_power_heat_data_0x0201.shooter_barrel_cooling_value,   // 枪管冷却值
             ext_power_heat_data_0x0201.shooter_barrel_heat_limit,      // 枪管热量上限
-            ext_power_heat_data_0x0202.shooter_id1_42mm_cooling_heat   // 42mm枪管当前热量
+            (heat_42mm = ext_power_heat_data_0x0202.shooter_id1_42mm_cooling_heat), // CAN发送前
+            RM_RefereeSystemDirFlag ? 0 : 1                            // 裁判系统在线标志 (1=在线)
         );
 
         // 向超级电容发送控制数据

@@ -20,6 +20,9 @@ RM_RefereeSystemData_t RM_RefereeSystemData01 = {0};
 ext_game_robot_status_t ext_power_heat_data_0x0201 = {0};
 // 0x0202 实时功率热量数据
 ext_power_heat_data_t ext_power_heat_data_0x0202 = {0};
+volatile uint8_t referee_0202_raw_heat[2] = {0, 0};
+volatile uint16_t referee_0202_heat_after_memcpy = 0;
+volatile uint16_t referee_0202_data_length = 0;
 // 0x0303 机器人间交互数据
 map_command_t map_command_0x0303 = {0};
 
@@ -490,12 +493,16 @@ void RM_daohangtxParsea(uint8_t *data)
 // 数据解析
 void RM_RefereeSystemParseData(uint8_t *RM_pDatas, int size)
 {
+    if (RM_pDatas == nullptr || size < 9 || RM_pDatas[0] != 0xA5)
+        return;
+
     RM_RefereeSystemData.SOF = RM_pDatas[0];
     RM_RefereeSystemData.data_length = RM_pDatas[1] | RM_pDatas[2] << 8;
     RM_RefereeSystemData.seq = RM_pDatas[3];
     RM_RefereeSystemData.CRC8 = RM_pDatas[4];
     RM_RefereeSystemData.cmd_id = RM_pDatas[5] | RM_pDatas[6] << 8;
-    if (RM_RefereeSystemData.data_length > 50)
+    if (RM_RefereeSystemData.data_length > sizeof(RM_RefereeSystemData.data) ||
+        size < CRC16LEN(RM_RefereeSystemData.data_length))
         return;
     for (uint16_t i = 0; i < RM_RefereeSystemData.data_length; i++)
     {
@@ -511,8 +518,30 @@ void RM_RefereeSystemParseData(uint8_t *RM_pDatas, int size)
         memcpy(&ext_power_heat_data_0x0201, (void *)RM_RefereeSystemData.data, sizeof(ext_power_heat_data_0x0201));
         break;
     case 0x0202:
-        memcpy(&ext_power_heat_data_0x0202, (void *)RM_RefereeSystemData.data, sizeof(ext_power_heat_data_0x0202));
+    {
+        referee_0202_data_length = RM_RefereeSystemData.data_length;
+        // V2.0.0协议中，42mm热量位于偏移12、13，0x0202总长度为14字节。
+        const uint16_t copy_length =
+            (RM_RefereeSystemData.data_length < sizeof(ext_power_heat_data_0x0202))
+                ? RM_RefereeSystemData.data_length
+                : sizeof(ext_power_heat_data_0x0202);
+        memset(&ext_power_heat_data_0x0202, 0, sizeof(ext_power_heat_data_0x0202));
+        memcpy(&ext_power_heat_data_0x0202,
+               (void *)RM_RefereeSystemData.data,
+               copy_length);
+        if (RM_RefereeSystemData.data_length >= 14)
+        {
+            referee_0202_raw_heat[0] = RM_RefereeSystemData.data[12];
+            referee_0202_raw_heat[1] = RM_RefereeSystemData.data[13];
+        }
+        else
+        {
+            referee_0202_raw_heat[0] = 0;
+            referee_0202_raw_heat[1] = 0;
+        }
+        referee_0202_heat_after_memcpy = ext_power_heat_data_0x0202.shooter_id1_42mm_cooling_heat;
         break;
+    }
     case 0x0303:
         memcpy(&map_command_0x0303, (void *)RM_RefereeSystemData.data, sizeof(map_command_0x0303));
         break;
@@ -559,7 +588,15 @@ void RM_RefereeSystemGetData(uint8_t byte)
     case STATE_LEN_HIGH:
         RxBuffer[RxIndex++] = byte;
         DataLen |= (byte << 8);
-        State = STATE_SEQ;
+        // 完整帧长度 = 5字节帧头 + 2字节命令码 + data + 2字节CRC16。
+        if (DataLen <= (sizeof(RxBuffer) - 9))
+        {
+            State = STATE_SEQ;
+        }
+        else
+        {
+            State = STATE_SOF;
+        }
         break;
 
     case STATE_SEQ:

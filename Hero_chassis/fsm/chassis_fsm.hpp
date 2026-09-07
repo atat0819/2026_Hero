@@ -104,7 +104,7 @@ private:
     ALG::PID::PID follow_pid;
 
     // 死区阈值（弧度）
-    static constexpr float DEADZONE = 0.040f;
+    static constexpr float DEADZONE = 0.030f;
 
 public:
     Chassis_FSM(float kp = 0.0f, float ki = 0.0f, float kd = 0.0f,
