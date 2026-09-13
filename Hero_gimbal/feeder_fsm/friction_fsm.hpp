@@ -39,24 +39,29 @@ public:
     /// @brief 新接口：FSM 内部根据输入判断 ON/OFF
     void Update(const Struct_Friction_Input &input,
                 float left_speed,
-                float right_speed);
+                float right_speed,
+                float bottom_speed);
 
     float Get_Left_Control_Output();
     float Get_Right_Control_Output();
+    float Get_Bottom_Control_Output();
 
     uint8_t Is_Ready();
 
 private:
-    bool Is_Speed_Ready(float left_speed, float right_speed) const;
+    bool Is_Speed_Ready(float left_speed,
+                        float right_speed,
+                        float bottom_speed) const;
 
 private:
     float left_control_output = 0.0f;
     float right_control_output = 0.0f;
+    float bottom_control_output = 0.0f;
 
     uint8_t current_mode = FRICTION_MODE_STOP;
 
-    static constexpr float TARGET_SPEED = -2000.0f;
-    static constexpr float READY_SPEED_THRESHOLD = -2000.0f; 
+    static constexpr float TARGET_SPEED = -4150.0f;
+    static constexpr float READY_SPEED_THRESHOLD = -4150.0f;
     static constexpr uint32_t STARTING_TIME_COUNT = 200;
 };
 #endif

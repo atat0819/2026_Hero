@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>底盘功率 UI 预览</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --cyan: #66e7ff;
+      --cyan-soft: rgba(102, 231, 255, .2);
+      --green: #8cf3b1;
+      --yellow: #ffd166;
+      --red: #ff6b6b;
+      --ink: #eaf7ff;
+      --muted: #8ba4b6;
+      --panel: rgba(8, 18, 30, .88);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      display: grid;
+      place-items: center;
+      overflow: auto;
+      background: #050b12;
+      color: var(--ink);
+      font: 14px/1.4 "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    .wrap { width: min(96vw, 1400px); }
+    .stage {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      min-height: 500px;
+      overflow: hidden;
+      border: 1px solid rgba(102, 231, 255, .4);
+      background:
+        linear-gradient(rgba(102, 231, 255, .045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(102, 231, 255, .045) 1px, transparent 1px),
+        radial-gradient(circle at 50% 46%, rgba(21, 70, 92, .35), transparent 45%),
+        #07111b;
+      background-size: 44px 44px, 44px 44px, auto, auto;
+      box-shadow: 0 0 50px rgba(0, 0, 0, .5), inset 0 0 100px rgba(0, 0, 0, .38);
+    }
+
+    .stage::before, .stage::after {
+      content: "";
+      position: absolute;
+      inset: 18px;
+      pointer-events: none;
+      border: 1px solid rgba(102, 231, 255, .16);
+    }
+    .stage::after { inset: 27px; border-color: rgba(255, 255, 255, .07); }
+
+    .topline {
+      position: absolute;
+      top: 40px;
+      left: 48px;
+      right: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .brand { color: var(--cyan); font-weight: 700; }
+    .online { color: var(--green); }
+    .online::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor; }
+
+    .reticle { position: absolute; top: 50%; left: 50%; width: 138px; height: 138px; transform: translate(-50%, -50%); color: var(--cyan); opacity: .9; }
+    .reticle::before, .reticle::after { content: ""; position: absolute; background: currentColor; opacity: .7; }
+    .reticle::before { top: 50%; left: 0; right: 0; height: 1px; }
+    .reticle::after { left: 50%; top: 0; bottom: 0; width: 1px; }
+    .ring { position: absolute; inset: 28px; border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 18px var(--cyan-soft); }
+    .ring::after { content: ""; position: absolute; inset: 15px; border: 1px dashed currentColor; border-radius: 50%; opacity: .55; }
+    .tick { position: absolute; background: currentColor; }
+    .t1, .t3 { width: 1px; height: 13px; left: calc(50% - .5px); }
+    .t1 { top: 7px; } .t3 { bottom: 7px; }
+    .t2, .t4 { width: 13px; height: 1px; top: calc(50% - .5px); }
+    .t2 { left: 7px; } .t4 { right: 7px; }
+
+    .power-panel {
+      position: absolute;
+      top: 78px;
+      left: 48px;
+      width: min(265px, 19%);
+      padding: 15px 16px 13px;
+      border-left: 2px solid var(--cyan);
+      border-right: 1px solid rgba(102, 231, 255, .11);
+      background: linear-gradient(90deg, rgba(8, 18, 30, .78), rgba(8, 18, 30, .28));
+      backdrop-filter: blur(5px);
+    }
+    .panel-heading { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 11px; }
+    .panel-heading strong { letter-spacing: .12em; font-size: 11px; }
+    .panel-heading span { color: var(--muted); font-size: 8px; letter-spacing: .08em; }
+    .metric { display: grid; grid-template-columns: 38px 1fr auto; gap: 7px; align-items: center; margin: 10px 0; }
+    .metric-label { color: var(--muted); font-size: 9px; letter-spacing: .1em; }
+    .bar { height: 5px; overflow: hidden; background: rgba(255, 255, 255, .1); }
+    .bar > i { display: block; width: 0; height: 100%; background: var(--cyan); box-shadow: 0 0 9px currentColor; transition: width .25s, background .25s; }
+    .metric-value { min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+    .unit { margin-left: 3px; color: var(--muted); font-size: 10px; }
+    .buffer .bar > i { background: var(--green); }
+    .buffer .metric-value { color: var(--green); }
+    .power .metric-value { color: var(--yellow); }
+    .limit .metric-value { color: var(--cyan); }
+    .statusline { display: flex; justify-content: space-between; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .12); color: var(--muted); font-size: 8px; letter-spacing: .08em; }
+
+    .telemetry { position: absolute; left: 48px; bottom: 42px; display: grid; grid-template-columns: repeat(3, max-content); gap: 25px; color: var(--muted); font-size: 10px; letter-spacing: .1em; }
+    .telemetry b { display: block; margin-top: 4px; color: var(--ink); font-size: 13px; letter-spacing: .04em; }
+    .telemetry .ok { color: var(--green); }
+
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; padding: 16px 18px; border: 1px solid #1c3545; background: #0b1722; }
+    .control { display: grid; grid-template-columns: 72px 1fr 58px; gap: 11px; align-items: center; color: var(--muted); font-size: 12px; }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); }
+    output { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+    @media (max-width: 760px) {
+      .stage { min-height: 390px; }
+      .topline, .telemetry { left: 25px; right: 25px; }
+      .power-panel { top: 62px; left: 25px; width: min(220px, 42%); padding: 12px; }
+      .metric { grid-template-columns: 42px 1fr; gap: 7px; }
+      .metric-value { grid-column: 2; text-align: left; margin-top: -6px; }
+      .telemetry { bottom: 27px; gap: 12px; }
+      .controls { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="stage" aria-label="底盘功率 HUD 预览">
+      <div class="topline"><span class="brand">CHASSIS / REFEREE HUD</span><span class="online">UART6 LINKED</span></div>
+      <div class="reticle" aria-hidden="true"><span class="ring"></span><i class="tick t1"></i><i class="tick t2"></i><i class="tick t3"></i><i class="tick t4"></i></div>
+      <aside class="power-panel">
+        <div class="panel-heading"><strong>POWER STATUS</strong><span>0x0201 / 0x0202</span></div>
+        <div class="metric power"><span class="metric-label">PWR</span><span class="bar"><i id="power-bar"></i></span><span class="metric-value"><span id="power-value">72.4</span><span class="unit">W</span></span></div>
+        <div class="metric limit"><span class="metric-label">MAX</span><span class="bar"><i id="limit-bar"></i></span><span class="metric-value"><span id="limit-value">120</span><span class="unit">W</span></span></div>
+        <div class="metric buffer"><span class="metric-label">BUF</span><span class="bar"><i id="buffer-bar"></i></span><span class="metric-value"><span id="buffer-value">48.0</span><span class="unit">J</span></span></div>
+        <div class="statusline"><span id="load-state">LOAD NORMAL</span><span>UI 5 Hz</span></div>
+      </aside>
+      <div class="telemetry"><div>DATA SOURCE<b>POWER_DATA</b></div><div>UPDATE<b>200 ms</b></div><div>FRAME<b class="ok">VALID</b></div></div>
+    </section>
+    <section class="controls" aria-label="预览数据控制">
+      <label class="control">当前功率<input id="power-input" type="range" min="0" max="180" step="0.1" value="72.4"><output id="power-output">72.4 W</output></label>
+      <label class="control">最高功率<input id="limit-input" type="range" min="50" max="200" step="1" value="120"><output id="limit-output">120 W</output></label>
+      <label class="control">缓冲能量<input id="buffer-input" type="range" min="0" max="60" step="0.1" value="48"><output id="buffer-output">48.0 J</output></label>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const power = $('power-input');
+    const limit = $('limit-input');
+    const buffer = $('buffer-input');
+
+    function render() {
+      const p = Number(power.value);
+      const max = Number(limit.value);
+      const buf = Number(buffer.value);
+      $('power-value').textContent = p.toFixed(1);
+      $('limit-value').textContent = max.toFixed(0);
+      $('buffer-value').textContent = buf.toFixed(1);
+      $('power-output').textContent = `${p.toFixed(1)} W`;
+      $('limit-output').textContent = `${max.toFixed(0)} W`;
+      $('buffer-output').textContent = `${buf.toFixed(1)} J`;
+      $('power-bar').style.width = `${Math.min(100, p / max * 100)}%`;
+      $('limit-bar').style.width = `${Math.min(100, max / 200 * 100)}%`;
+      $('buffer-bar').style.width = `${Math.min(100, buf / 60 * 100)}%`;
+      const overloaded = p > max;
+      $('load-state').textContent = overloaded ? 'POWER LIMIT' : 'LOAD NORMAL';
+      $('load-state').style.color = overloaded ? 'var(--red)' : 'var(--muted)';
+      $('power-bar').style.background = overloaded ? 'var(--red)' : 'var(--yellow)';
+    }
+    [power, limit, buffer].forEach((input) => input.addEventListener('input', render));
+    render();
+  </script>
+</body>
+</html>

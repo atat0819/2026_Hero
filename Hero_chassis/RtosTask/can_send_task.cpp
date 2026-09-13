@@ -561,7 +561,7 @@ if (chassis_fsm.Get_Mode() == CHASSIS_STOP)
 	    power_strategy.Update(
 	        supercap.isOnline(),                              // 超电在线状态
 	        !RM_RefereeSystemDirFlag,                         // 裁判系统在线
-	        100,//(float)ext_power_heat_data_0x0202.chassis_power_limit,  // 裁判功率上限 (W)
+	        (float)ext_power_heat_data_0x0201.chassis_power_limit,  // 裁判功率上限 (W)
 	        (float)ext_power_heat_data_0x0202.chassis_power_buffer, // 缓冲能量 (J)
 	        supercap.getEnergy()                              // 超电剩余能量 (J)
 	    );

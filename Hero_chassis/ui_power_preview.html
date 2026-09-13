@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hero Chassis UI Preview</title>
+  <style>
+    :root {
+      --cyan: #63e6e2;
+      --cyan-dim: #276d70;
+      --orange: #ffb454;
+      --red: #ff6b6b;
+      --white: #edf5f2;
+      --muted: #7e9a99;
+      --panel: rgba(5, 18, 20, .84);
+      --line: rgba(99, 230, 226, .28);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #071012;
+      color: var(--white);
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    .stage {
+      width: min(100vw, 1920px);
+      padding: 28px;
+    }
+
+    .screen {
+      position: relative;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      min-height: 540px;
+      background:
+        linear-gradient(rgba(99, 230, 226, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99, 230, 226, .035) 1px, transparent 1px),
+        #0b1719;
+      background-size: 48px 48px;
+      border: 1px solid #234547;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .45);
+    }
+
+    .screen::after {
+      content: "";
+      position: absolute;
+      inset: 18px;
+      pointer-events: none;
+      border: 1px solid rgba(99, 230, 226, .11);
+    }
+
+    .corner {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border-color: var(--cyan);
+      opacity: .7;
+    }
+    .tl { top: 28px; left: 28px; border-top: 2px solid; border-left: 2px solid; }
+    .tr { top: 28px; right: 28px; border-top: 2px solid; border-right: 2px solid; }
+    .bl { bottom: 28px; left: 28px; border-bottom: 2px solid; border-left: 2px solid; }
+    .br { bottom: 28px; right: 28px; border-bottom: 2px solid; border-right: 2px solid; }
+
+    .topbar {
+      position: absolute;
+      top: 48px;
+      left: 66px;
+      right: 66px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--muted);
+      letter-spacing: .16em;
+      font-size: clamp(10px, 1vw, 18px);
+    }
+    .topbar strong { color: var(--white); font-weight: 600; }
+    .live { color: var(--cyan); }
+
+    .power-panel {
+      position: absolute;
+      top: 116px;
+      right: 92px;
+      width: min(31%, 430px);
+      padding: 24px 26px;
+      background: var(--panel);
+      border-left: 2px solid var(--cyan);
+      border-bottom: 1px solid var(--line);
+    }
+    .panel-title {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      color: var(--muted);
+      font-size: clamp(11px, 1.05vw, 20px);
+      letter-spacing: .16em;
+    }
+    .panel-title strong { color: var(--cyan); font-size: 1.05em; }
+
+    .metric {
+      display: grid;
+      grid-template-columns: 92px 1fr auto;
+      align-items: baseline;
+      gap: 14px;
+      padding: 12px 0;
+      border-top: 1px solid rgba(126, 154, 153, .18);
+    }
+    .metric:first-of-type { border-top: 0; }
+    .metric-name { color: var(--muted); letter-spacing: .12em; font-size: clamp(11px, 1vw, 18px); }
+    .metric-value { color: var(--white); font-size: clamp(24px, 2.25vw, 44px); font-variant-numeric: tabular-nums; }
+    .metric-unit { color: var(--muted); font-size: clamp(11px, .95vw, 18px); }
+    .metric.warning .metric-value { color: var(--orange); }
+
+    .buffer-track {
+      height: 5px;
+      margin-top: 8px;
+      background: #17282a;
+    }
+    .buffer-fill { height: 100%; width: 60%; background: var(--cyan); transition: width .2s, background .2s; }
+
+    .reticle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 180px;
+      height: 180px;
+      transform: translate(-50%, -50%);
+      color: var(--cyan);
+      opacity: .9;
+    }
+    .reticle::before, .reticle::after {
+      content: "";
+      position: absolute;
+      background: currentColor;
+    }
+    .reticle::before { top: 89px; left: 0; width: 180px; height: 2px; }
+    .reticle::after { top: 0; left: 89px; width: 2px; height: 180px; }
+    .ring { position: absolute; inset: 34px; border: 2px solid currentColor; border-radius: 50%; }
+    .ring::before, .ring::after { content: ""; position: absolute; background: currentColor; }
+    .ring::before { width: 16px; height: 2px; top: 50%; left: -9px; }
+    .ring::after { width: 16px; height: 2px; top: 50%; right: -9px; }
+    .center-dot { position: absolute; top: 87px; left: 87px; width: 7px; height: 7px; border-radius: 50%; background: var(--orange); }
+
+    .left-readout {
+      position: absolute;
+      left: 92px;
+      bottom: 120px;
+      color: var(--muted);
+      font-size: clamp(11px, 1vw, 18px);
+      line-height: 1.9;
+      letter-spacing: .12em;
+    }
+    .left-readout span { color: var(--white); font-variant-numeric: tabular-nums; }
+
+    .status {
+      position: absolute;
+      left: 66px;
+      right: 66px;
+      bottom: 52px;
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: clamp(10px, .95vw, 17px);
+      letter-spacing: .1em;
+    }
+    .status span { color: var(--cyan); }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    label { display: grid; gap: 8px; }
+    input { width: 100%; accent-color: var(--cyan); }
+    @media (max-width: 700px) {
+      .stage { padding: 10px; }
+      .screen { min-height: 0; }
+      .power-panel { top: 22%; right: 6%; width: 42%; padding: 10px; }
+      .metric { grid-template-columns: 1fr auto; gap: 4px; }
+      .metric-unit { display: none; }
+      .reticle { transform: translate(-50%, -50%) scale(.58); }
+      .left-readout { left: 6%; bottom: 16%; }
+      .status { left: 6%; right: 6%; bottom: 7%; }
+      .topbar { top: 8%; left: 6%; right: 6%; }
+      .controls { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <section class="screen" aria-label="裁判系统客户端 UI 预览">
+      <i class="corner tl"></i><i class="corner tr"></i>
+      <i class="corner bl"></i><i class="corner br"></i>
+
+      <header class="topbar">
+        <div><strong>HERO CHASSIS</strong> / REFEREE LINK</div>
+        <div class="live">● ONLINE</div>
+      </header>
+
+      <section class="power-panel">
+        <div class="panel-title"><strong>POWER</strong><span>CHASSIS</span></div>
+        <div class="metric warning">
+          <span class="metric-name">PWR</span>
+          <span class="metric-value" id="powerValue">38</span>
+          <span class="metric-unit">W</span>
+        </div>
+        <div class="metric">
+          <span class="metric-name">MAX</span>
+          <span class="metric-value" id="maxValue">80</span>
+          <span class="metric-unit">W</span>
+        </div>
+        <div class="metric">
+          <span class="metric-name">BUF</span>
+          <span class="metric-value" id="bufferValue">42</span>
+          <span class="metric-unit">J</span>
+        </div>
+        <div class="buffer-track"><div class="buffer-fill" id="bufferFill"></div></div>
+      </section>
+
+      <div class="reticle"><div class="ring"></div><div class="center-dot"></div></div>
+
+      <div class="left-readout">
+        YAW <span>+12.4°</span><br>
+        PITCH <span>-03.1°</span><br>
+        MODE <span>AUTO</span>
+      </div>
+
+      <footer class="status">
+        <div>UART6 <span>READY</span></div>
+        <div>UI RATE <span>5 Hz</span></div>
+        <div>DATA <span>0x0301</span></div>
+      </footer>
+    </section>
+
+    <section class="controls" aria-label="预览参数">
+      <label>当前功率 <input id="powerControl" type="range" min="0" max="120" value="38"></label>
+      <label>最高功率 <input id="maxControl" type="range" min="20" max="150" value="80"></label>
+      <label>缓冲能量 <input id="bufferControl" type="range" min="0" max="100" value="42"></label>
+    </section>
+  </main>
+
+  <script>
+    const power = document.querySelector('#powerControl');
+    const max = document.querySelector('#maxControl');
+    const buffer = document.querySelector('#bufferControl');
+    const powerValue = document.querySelector('#powerValue');
+    const maxValue = document.querySelector('#maxValue');
+    const bufferValue = document.querySelector('#bufferValue');
+    const bufferFill = document.querySelector('#bufferFill');
+
+    function update() {
+      powerValue.textContent = power.value;
+      maxValue.textContent = max.value;
+      bufferValue.textContent = buffer.value;
+      bufferFill.style.width = `${buffer.value}%`;
+      bufferFill.style.background = buffer.value < 25 ? 'var(--red)' :
+        buffer.value < 50 ? 'var(--orange)' : 'var(--cyan)';
+    }
+
+    [power, max, buffer].forEach(control => control.addEventListener('input', update));
+    update();
+  </script>
+</body>
+</html>

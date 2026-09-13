@@ -9,13 +9,13 @@ namespace
 // 浮点参数的最小有效正值，防止无效配置参与热量判断。
 constexpr float kMinPositive = 0.001f;
 // 预留裁判系统通信和热量刷新延迟。
-constexpr float kShotHeatSafetyReserve = 20.0f;
+constexpr float kShotHeatSafetyReserve = 15.0f;
 }
 
 SingleShotHeatConfig::SingleShotHeatConfig()
     : projectile_heat(100.0f),
-      default_heat_limit(200.0f),
-      default_cooling_rate(20.0f),
+      default_heat_limit(20000.0f),
+      default_cooling_rate(2000.0f),
       initial_heat(0.0f)
 {
 }

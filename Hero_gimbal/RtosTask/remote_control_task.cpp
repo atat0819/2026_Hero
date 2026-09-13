@@ -213,10 +213,11 @@ extern "C" void remote_control_task(void *argument)
             remote.s1 = remote.s2 = 0;
             xQueueOverwrite(remoteDataQueue, &remote);
 
-            // 遥控器失联保护：拨弹轮(1)和左右摩擦轮(2/3)立刻发0电流刹车
+            // 遥控器失联保护：拨弹轮(1)和三路摩擦轮(2/3/4)立刻发0电流刹车
             friction_motor.setCAN(0, 1);  // 拨弹轮
             friction_motor.setCAN(0, 2);  // 左摩擦轮
             friction_motor.setCAN(0, 3);  // 右摩擦轮
+            friction_motor.setCAN(0, 4);  // 下方摩擦轮
             friction_motor.sendCAN();
         }
 
@@ -234,7 +235,8 @@ extern "C" void remote_control_task(void *argument)
             // 右侧摩擦轮反向旋转，取绝对值后参与平均
             float abs_left  = friction_current_speed_left  < 0.0f ? -friction_current_speed_left  : friction_current_speed_left;
             float abs_right = friction_current_speed_right < 0.0f ? -friction_current_speed_right : friction_current_speed_right;
-            float avg_friction_rpm = (abs_left + abs_right) / 2.0f;
+            float abs_bottom = friction_current_speed_bottom < 0.0f ? -friction_current_speed_bottom : friction_current_speed_bottom;
+            float avg_friction_rpm = (abs_left + abs_right + abs_bottom) / 3.0f;
             float bullet_speed = avg_friction_rpm * 3.14159265358979323846f * 0.0641f / 60.0f;
 
             vision_comm.SendToVision(quaternion, bullet_speed, BSP::Vision::VisionCommunicator::ENEMY_RED, vision_mode);

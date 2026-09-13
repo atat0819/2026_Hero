@@ -70,20 +70,20 @@ CAN_RxHeaderTypeDef rxHeader0, rxHeader1;
 /******************************************************************************** */
 // ============ 角度双环（普通角度模式：外环角度PID → 目标速度，内环速度PID → 扭矩） ============
 // yaw轴角度环外环PID
-ALG::PID::PID yaw_angle_pid(20.3f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID yaw_angle_pid(19.5f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // yaw轴角度环内环PID
-ALG::PID::PID yaw_angle_to_speed_pid(4.6f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID yaw_angle_to_speed_pid(4.8f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // pitch轴角度环外环PID
-ALG::PID::PID pitch_angle_pid(16.5f, 0.015f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_angle_pid(30.0f,0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // pitch轴角度环内环PID
-ALG::PID::PID pitch_angle_to_speed_pid(4.7f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_angle_to_speed_pid(6.0f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 
 
 // 键鼠角度环 PID：独立于遥控器角度环，初始参数与遥控器角度环一致
 ALG::PID::PID yaw_keymouse_angle_pid(18.0f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
-ALG::PID::PID yaw_keymouse_angle_to_speed_pid(4.0f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
-ALG::PID::PID pitch_keymouse_angle_pid(20.4f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
-ALG::PID::PID pitch_keymouse_angle_to_speed_pid(4.6f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID yaw_keymouse_angle_to_speed_pid(4.7f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_keymouse_angle_pid(26.5f, 0.0f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_keymouse_angle_to_speed_pid(6.0f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // 角度模式前馈：控制周期 1 ms，输出量纲为 LK4005 扭矩命令。
 Alg::Feedforward::Velocity yaw_angle_velocity_ff(
     0.0f, 0.001f);
@@ -98,7 +98,7 @@ Alg::Feedforward::Friction pitch_angle_friction_ff(
     0.0f, 15.0f);
 // pitch 重力补偿前馈（通用无状态：角度/视觉/速度模式共用）
 Alg::Feedforward::Gravity pitch_gravity_ff(
-    250.0f, 0.0f);
+    440.0f, 0.0f);
 // pitch 扰动观测补偿：保守起步，实车再调 b/gain/limit
 Alg::Feedforward::UDE pitch_ude(
     0.0f, 0.0f, 0.001f, 20.0f, 100.0f, 0.0f);
@@ -187,7 +187,7 @@ BSP::Motor::LK::LK4005<2> gimbal_motor(0x140, gimbal_recv_idxs, gimbal_send_idxs
 void CAN2_RxCallback(HAL::CAN::Frame& frame);
 void ControlTask();
 static bool IMU_Fault_Protection(float &yaw_angle, float &yaw_speed,float &pitch_angle, float &pitch_speed);
-                                  
+
 
 
 
@@ -250,8 +250,45 @@ float pitch_ude_output = 0.0f;
 float pitch_last_control_output = 0.0f;
 volatile uint8_t gimbal_remote_offline = 0;
 
-void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6,
-               float x7, float x8, float x9);
+static void ResetGimbalControlState()
+{
+    yaw_control_output = 0.0f;
+    pitch_control_output = 0.0f;
+    yaw_target_speed = 0.0f;
+    pitch_target_speed = 0.0f;
+    yaw_speed_pid_output = 0.0f;
+    yaw_speed_ff_output = 0.0f;
+    yaw_speed_ff_friction = 0.0f;
+    yaw_speed_ff_inertia = 0.0f;
+
+    yaw_angle_pid.reset();
+    yaw_angle_to_speed_pid.reset();
+    yaw_keymouse_angle_pid.reset();
+    yaw_keymouse_angle_to_speed_pid.reset();
+    yaw_keymouse_speed_pid.reset();
+    yaw_remote_speed_pid.reset();
+    yaw_version_angle_pid.reset();
+    yaw_version_speed_pid.reset();
+    pitch_angle_pid.reset();
+    pitch_angle_to_speed_pid.reset();
+    pitch_keymouse_angle_pid.reset();
+    pitch_keymouse_angle_to_speed_pid.reset();
+    pitch_keymouse_speed_pid.reset();
+    pitch_remote_speed_pid.reset();
+    pitch_version_angle_pid.reset();
+    pitch_version_speed_pid.reset();
+
+    yaw_angle_dynamics_ff.ResetState(0.0f);
+    yaw_vision_dynamics_ff.ResetState(0.0f);
+    yaw_speed_dynamics_ff.ResetState(0.0f);
+    pitch_angle_dynamics_ff.ResetState(0.0f);
+    pitch_vision_dynamics_ff.ResetState(0.0f);
+    pitch_ude.ResetState(0.0f);
+    pitch_ude_output = 0.0f;
+    pitch_last_control_output = 0.0f;
+}
+
+void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6);
 void vofa_sendN(const float *data, uint8_t count);
 
 
@@ -263,7 +300,7 @@ extern "C" void can_send_task(void *argument)
     osDelay(1000);
 
 /*********************************************************************************** */
-yaw_gimbal_fsm_config.angle_step = 0.20f;
+yaw_gimbal_fsm_config.angle_step = 0.10f;
 yaw_gimbal_fsm_config.speed_scale = 110.0f;
 yaw_gimbal_fsm_config.mouse_speed_scale = 0.2f;   // 键鼠 yaw 手感 (°/s per pixel)
 yaw_gimbal_fsm_config.mouse_angle_scale = 0.017f;  // 键鼠 yaw 角度增益 (° per pixel)
@@ -274,12 +311,12 @@ yaw_gimbal_fsm_config.normalize_angle = 1U;
 yaw_gimbal_fsm_config.continuous_angle = 1U;
 yaw_gimbal_fsm.Init(yaw_gimbal_fsm_config, GIMBAL_STATUS_STOP);
 
-pitch_gimbal_fsm_config.angle_step = 0.14f;
+pitch_gimbal_fsm_config.angle_step = 0.11f;
 pitch_gimbal_fsm_config.speed_scale = 95.0f;
 pitch_gimbal_fsm_config.mouse_speed_scale = 0.2f;   // 键鼠 pitch 手感 (°/s per pixel)
 pitch_gimbal_fsm_config.mouse_angle_scale = 0.013f;  // 键鼠 pitch 角度增益 (° per pixel)
-pitch_gimbal_fsm_config.min_angle = -11.75f;   // IMU pitch 最低点
-pitch_gimbal_fsm_config.max_angle = 22.8f;    // IMU pitch 最高点
+pitch_gimbal_fsm_config.min_angle = -16.32f;   // IMU pitch 最低点
+pitch_gimbal_fsm_config.max_angle = 31.8f;    // IMU pitch 最高点
 pitch_gimbal_fsm_config.limit_angle = 1U;
 pitch_gimbal_fsm_config.normalize_angle = 0U;
 pitch_gimbal_fsm_config.continuous_angle = 0U;
@@ -289,6 +326,8 @@ pitch_gimbal_fsm.Init(pitch_gimbal_fsm_config, GIMBAL_STATUS_STOP);
 	static uint32_t can2_tick = 0;
 static uint8_t last_s1 = 0xFF;
 static uint8_t last_s2 = 0xFF;
+static bool remote_was_offline = false;
+static bool gimbal_motor_was_offline = false;
 static uint16_t startup_protect = 0; // 上电保护计数器
 
 	// --- 在进入循环前初始化 ---
@@ -408,27 +447,11 @@ pitch_target_angle = ImuData_user.pitch;
         )
         {
             gimbal_remote_offline = 1;
-            yaw_control_output = 0.0f;
-            pitch_control_output = 0.0f;
+            remote_was_offline = true;
             RemoteData = {};
             CAN2_SendChassisSpeed(0.0f, 0.0f);
 
-            yaw_angle_pid.reset();
-            yaw_angle_to_speed_pid.reset();
-            yaw_keymouse_angle_pid.reset();
-            yaw_keymouse_angle_to_speed_pid.reset();
-            pitch_angle_pid.reset();
-            pitch_angle_to_speed_pid.reset();
-            pitch_keymouse_angle_pid.reset();
-            pitch_keymouse_angle_to_speed_pid.reset();
-            yaw_version_angle_pid.reset();
-            yaw_version_speed_pid.reset();
-            pitch_version_angle_pid.reset();
-            pitch_version_speed_pid.reset();
-            pitch_ude.ResetState(pitch_current_speed);
-            yaw_speed_dynamics_ff.ResetState(0.0f);
-            pitch_ude_output = 0.0f;
-            pitch_last_control_output = 0.0f;
+            ResetGimbalControlState();
             gimbal_motor.ctrl_Torque(2, 2, 0); // yaw   → CAN1
             gimbal_motor.ctrl_Torque(1, 1, 0); // pitch → CAN2
 
@@ -521,12 +544,46 @@ if ((can2_tick % 20) == 19)
 
  // tick 用于分频发送和周期任务调度。
  can2_tick++;/************************************************************************************** */
+
 /************************************************************************************** */
        ControlTask(); // 读取2个电机的数据
 
  // IMU 异常时由保护函数切换到编码器反馈控制。
- bool imu_fault = IMU_Fault_Protection(yaw_current_angle, yaw_current_speed,
-                     pitch_current_angle, pitch_current_speed);
+  // Apply IMU fault fallback only after the actuator feedback is confirmed online.
+  // Motor feedback timeout is an actuator safety fault; block FSM/PID output here.
+  const bool pitch_motor_online = gimbal_motor.isConnected(1, 0x141);
+  const bool yaw_motor_online = gimbal_motor.isConnected(2, 0x142);
+  if (!pitch_motor_online || !yaw_motor_online)
+  {
+      gimbal_motor_was_offline = true;
+      ResetGimbalControlState();
+      gimbal_motor.ctrl_Torque(2, 2, 0); // yaw   -> CAN1
+      gimbal_motor.ctrl_Torque(1, 1, 0); // pitch -> CAN2
+      vTaskDelay(1);
+      continue;
+  }
+
+  // Select the IMU/encoder fallback before re-anchoring the FSM targets.
+  bool imu_fault = IMU_Fault_Protection(yaw_current_angle, yaw_current_speed,
+                      pitch_current_angle, pitch_current_speed);
+
+  // Re-anchor to fresh feedback after a motor comes back online.
+  if (gimbal_motor_was_offline)
+  {
+      yaw_gimbal_fsm.ReAnchor(yaw_current_angle);
+      pitch_gimbal_fsm.ReAnchor(pitch_current_angle);
+      ResetGimbalControlState();
+      gimbal_motor_was_offline = false;
+  }
+
+  // Remote control recovery: re-anchor the target to the latest measured angle.
+  if (remote_was_offline)
+  {
+      yaw_gimbal_fsm.ReAnchor(yaw_current_angle);
+      pitch_gimbal_fsm.ReAnchor(pitch_current_angle);
+      ResetGimbalControlState();
+      remote_was_offline = false;
+  }
 
 /************************************************************************************** */
 //判断为何种模式
@@ -850,16 +907,16 @@ else
         // vofa 发送: 1ms 循环里 28 字节帧 @115200 需 2.43ms, 每 10 拍(10ms)发一帧 → 100Hz
         
         
-            if ((can2_tick % 10) == 0)
+            if ((can2_tick % 4) == 0)
             {
-                // vofa_send(
-                //     yaw_target_angle,       // ch1: pitch target angle
-                //     yaw_current_angle,      // ch2: pitch feedback angle
-                //     yaw_target_speed,              // ch3: pitch angle error
-                //     yaw_current_speed,       // ch4: pitch target speed
-                //     pitch_current_speed,      // ch5: pitch feedback speed
-                //     pitch_control_output      // ch6: final pitch torque command
-                // );
+                vofa_send(
+                    pitch_target_angle,       // ch1: pitch target angle
+                    pitch_current_angle,      // ch2: pitch feedback angle
+                    pitch_target_speed,              // ch3: pitch angle error
+                    pitch_current_speed,       // ch4: pitch target speed
+                    pitch_target_angle,      // ch5: pitch feedback speed
+                    pitch_control_output      // ch6: final pitch torque command
+                );
                 // // VOFA channels for yaw tuning.
                 // float vofa_data[] = {
                 //     yaw_target_angle,                              // ch1: yaw angle command
@@ -951,8 +1008,7 @@ void vofa_sendN(const float *data, uint8_t count)
 // uint8_t send_str2[sizeof(float) * 7]; // 6个float数据 + 4字节帧尾（28字节）
 
 // 开vofa软件的justfloat模式
-void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6,
-               float x7, float x8, float x9)
+void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6)
 {
     const uint8_t sendSize = sizeof(float); // 单浮点数占4字节
 
@@ -963,19 +1019,11 @@ void vofa_send(float x1, float x2, float x3, float x4, float x5, float x6,
     *((float*)&send_str2[sendSize * 3]) = x4;
     *((float*)&send_str2[sendSize * 4]) = x5;
     *((float*)&send_str2[sendSize * 5]) = x6;
-    *((float*)&send_str2[sendSize * 6]) = x7;
-    *((float*)&send_str2[sendSize * 7]) = x8;
-    *((float*)&send_str2[sendSize * 8]) = x9;
 
     // 写入帧尾（协议要求 0x00 0x00 0x80 0x7F）
     *((uint32_t*)&send_str2[sizeof(float) * 6]) = 0x7F800000; // 小端存储为 00 00 80 7F
 
-    // Overwrite the legacy marker, then write the sole frame tail after channel 9.
-    *((float*)&send_str2[sendSize * 6]) = x7;
-    *((float*)&send_str2[sendSize * 7]) = x8;
-    *((float*)&send_str2[sendSize * 8]) = x9;
-    *((uint32_t*)&send_str2[sizeof(float) * 9]) = 0x7F800000;
-    HAL::UART::Data vofa_tx_data{send_str2, sizeof(float) * 10};
+    HAL::UART::Data vofa_tx_data{send_str2, sizeof(float) * 7};
     HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(vofa_tx_data);
 }
 

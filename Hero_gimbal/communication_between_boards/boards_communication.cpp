@@ -9,7 +9,7 @@
 // 把枪管对准底盘正前方时，Keil watch 读 mg4005_state[1].angle_deg 的值 X，
 // 常数 = -X。标定后无论下电再上电还是 Keil 烧录，对准正前方时输出都是 0。
 // 2026-08-16 标定：摆正时 angle_deg = 200.55
-#define YAW_FRONT_OFFSET_DEG (-200.55f)
+#define YAW_FRONT_OFFSET_DEG (-20.363f)
 
     float yaw_offset_deg = 0.0f;
 

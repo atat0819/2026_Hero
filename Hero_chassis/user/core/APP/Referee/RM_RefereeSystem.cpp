@@ -297,8 +297,9 @@ void RM_RefereeSystemDelete(const char operate, const char number)
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
-HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
+    HAL::UART::Data tx_data{tx_buf,
+                            static_cast<uint16_t>(RM_RefereeSystemDataTemp.data_length + 9)};
+    HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制一个图形
 void RM_RefereeSystemSendData1(const graphic_data_struct_t graphic_data_struct)
@@ -328,8 +329,9 @@ void RM_RefereeSystemSendData1(const graphic_data_struct_t graphic_data_struct)
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
-HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
+    HAL::UART::Data tx_data{tx_buf,
+                            static_cast<uint16_t>(RM_RefereeSystemDataTemp.data_length + 9)};
+    HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制1,2,5,7个图形
 void RM_RefereeSystemSendDataN(const graphic_data_struct_t graphic_data_struct[], int size)
@@ -391,7 +393,8 @@ void RM_RefereeSystemSendDataN(const graphic_data_struct_t graphic_data_struct[]
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+    HAL::UART::Data tx_data{tx_buf,
+                            static_cast<uint16_t>(RM_RefereeSystemDataTemp.data_length + 9)};
 HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 // 数据发送客户端绘制字符串
@@ -426,7 +429,8 @@ void RM_RefereeSystemSendStr(const ext_client_custom_character_t ext_client_cust
     memcpy(tx_buf, &RM_RefereeSystemDataTemp, sizeof(RM_RefereeSystemDataTemp));
     Append_CRC8_Check_Sum(tx_buf, CRC8LEN);
     Append_CRC16_Check_Sum(tx_buf, CRC16LEN(RM_RefereeSystemDataTemp.data_length));
-    HAL::UART::Data tx_data{tx_buf, sizeof(tx_buf)};
+    HAL::UART::Data tx_data{tx_buf,
+                            static_cast<uint16_t>(RM_RefereeSystemDataTemp.data_length + 9)};
 HAL::UART::get_uart_bus_instance().get_uart6().transmit_dma(tx_data);
 }
 

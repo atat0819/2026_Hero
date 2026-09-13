@@ -970,6 +970,26 @@
               <FilePath>..\user\core\APP\Referee\RM_RefereeSystemCRC.h</FilePath>
             </File>
             <File>
+              <FileName>RMRefereeSystemUI.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\user\core\APP\Referee\RMRefereeSystemUI.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>RMRefereeSystemUI.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\user\core\APP\Referee\RMRefereeSystemUI.hpp</FilePath>
+            </File>
+            <File>
+              <FileName>UI_task.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\RtosTask\UI_task.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>UI_task.hpp</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\RtosTask\UI_task.hpp</FilePath>
+            </File>
+            <File>
               <FileName>control.cpp</FileName>
               <FileType>8</FileType>
               <FilePath>..\user\core\APP\control.cpp</FilePath>

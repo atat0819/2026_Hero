@@ -9,14 +9,14 @@
 #include "../user/core/Alg/fire_control/single_shot_heat_limiter.hpp"
 #include "../user/core/Alg/fire_control/friction_shot_detector.hpp"
 
-const uint8_t chassis_motor_idxs[3] = {1, 2, 3}; // 3 个电机的接收偏移 ID
-BSP::Motor::Dji::GM3508<3> friction_motor(0x200, chassis_motor_idxs, 0x200); // 电机控制器，初始ID为0x200，发送ID为0x2FF
+const uint8_t chassis_motor_idxs[4] = {1, 2, 3, 4}; // 4 个 3508 电机的接收偏移 ID
+BSP::Motor::Dji::GM3508<4> friction_motor(0x200, chassis_motor_idxs, 0x200); // 3508 电机控制器，初始ID为0x200，发送ID为0x200
 
 using Remote = BSP::REMOTE_CONTROL::RemoteController;
 
-DJI3508_State_t dji3508_state[3]; // 存储三个电机的状态数据
+DJI3508_State_t dji3508_state[4]; // 存储 4 个 3508 电机的状态数据
 
-//1 号电机是拨弹轮，2、3 号电机是左右摩擦轮
+// 1 号电机是拨弹轮，2、3、4 号电机分别是左、右、下方摩擦轮
 float feeder_target_angle = 0.0f; // 来自pid计算的目标角度
 float feeder_current_angle = 0.0f; // 当前角度
 float feeder_speed = 0.0f; // 当前速度
@@ -25,10 +25,12 @@ float feeder_target_speed = 0.0f; // 来自pid计算的目标速度
 float feeder_out = 0.0f; // 最终控制输出
 
 float friction_current_speed_left = 0.0f; // 当前速度
-float friction_current_speed_right = 0.0f; // 当前速度
+float friction_current_speed_right = 0.0f;
+float friction_current_speed_bottom = 0.0f; // 当前速度
 
 float left_out = 0.0f; // 左侧摩擦轮控制输出
-float right_out = 0.0f; // 右侧摩擦轮控制输出
+float right_out = 0.0f;
+float bottom_out = 0.0f; // 下方摩擦轮控制输出
 
 // feeder_mode, friction_mode, trigger_pressed 已迁移至 FSM 内部判定
 
@@ -49,6 +51,7 @@ ALG::PID::PID feeder_stop_pid(0.0f, 0.00f, 0.0f, 20000.0f, 1000.0f, 100.0f);
 ALG::PID::PID feeder_speed_pid_speed(1.0f, 0.00f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 ALG::PID::PID left_friction_pid(37.0f, 0.13f, 0.0f, 16384.0f, 1000.0f, 100.0f);
 ALG::PID::PID right_friction_pid(37.0f, 0.13f, 0.0f, 16384.0f, 1000.0f, 100.0f);
+ALG::PID::PID bottom_friction_pid(37.0f, 0.13f, 0.0f, 16384.0f, 1000.0f, 100.0f);
 
 static constexpr float FRICTION_STOP_DEADBAND_RPM = 80.0f;
 static constexpr float FRICTION_BRAKE_KP = 6.0f;
@@ -79,7 +82,7 @@ extern "C" void gimbal_task(void *argument)
 /************************************************************************************** */
 uint8_t force_stop = 0;
 
- // 读取三个 3508 电机的角度、速度、电流和温度反馈。
+ // 读取 4 个 3508 电机的角度、速度、电流和温度反馈。
  DJI3508_feedback();
 /******************************************************************************* */
 friction_fsm.TIM_Calculate_PeriodElapsedCallback();
@@ -92,7 +95,7 @@ bool is_keymouse = (input_dispatcher.GetSource() == InputSource::KeyMouse);
 const uint32_t now_tick_ms = HAL_GetTick();
 const auto &refree = Communication::GimbalRefree::instance();
 single_shot_heat_limiter.UpdateJudgeData(
-    refree.isRefereeOnline(),
+    0,//refree.isRefereeOnline(),
     refree.isDataReceived(),
      refree.getCoolingValue(),
     refree.getHeatLimit(),
@@ -152,7 +155,8 @@ else
     feeder_iq = dji3508_state[0].current_a;
     
     friction_current_speed_left = dji3508_state[1].velocity_rpm; // 左侧摩擦轮当前速度
-    friction_current_speed_right = dji3508_state[2].velocity_rpm; // 右侧摩擦轮当前速度
+    friction_current_speed_right = dji3508_state[2].velocity_rpm;
+    friction_current_speed_bottom = dji3508_state[3].velocity_rpm; // 下方摩擦轮当前速度
 
 feeder_fsm.Update(feeder_input, feeder_current_angle, feeder_speed, feeder_iq);
 leijia = feeder_fsm.Get_Accumulated_Angle();
@@ -173,6 +177,8 @@ leijia = feeder_fsm.Get_Accumulated_Angle();
     feeder_out = 0.0f;
     left_out = 0.0f;
     right_out = 0.0f;
+    bottom_out = 0.0f;
+    bottom_friction_pid.reset();
 }
 else if (current_control_type == FEEDER_CONTROL_ANGLE)
 {
@@ -257,14 +263,21 @@ else
     prev_control_type = current_control_type;
 
 /********************************************************************************** */
-// 更新摩擦轮 FSM，得到左右摩擦轮目标转速。
-friction_fsm.Update(friction_input, friction_current_speed_left, friction_current_speed_right);
+// 更新摩擦轮 FSM，得到左、右、下方三路摩擦轮目标转速。
+friction_fsm.Update(friction_input,
+                    friction_current_speed_left,
+                    friction_current_speed_right,
+                    friction_current_speed_bottom);
 
 float left_friction_target = friction_fsm.Get_Left_Control_Output();
 float right_friction_target = friction_fsm.Get_Right_Control_Output();
+float bottom_friction_target = friction_fsm.Get_Bottom_Control_Output();
 
 const bool friction_detection_enabled =
-    !force_stop && (left_friction_target != 0.0f || right_friction_target != 0.0f);
+    !force_stop &&
+    (left_friction_target != 0.0f ||
+     right_friction_target != 0.0f ||
+     bottom_friction_target != 0.0f);
 friction_shot_detector.Update(dji3508_state[1].current_a,
                               friction_detection_enabled,
                               now_tick_ms);
@@ -276,12 +289,17 @@ if (!single_shot_heat_limiter.IsRefereeOnline() && friction_shot_confirmed)
 }
 
 // 摩擦轮停止时复位速度 PID，并根据当前转速施加反向刹车。
-if (force_stop || (left_friction_target == 0.0f && right_friction_target == 0.0f))
+if (force_stop ||
+    (left_friction_target == 0.0f &&
+     right_friction_target == 0.0f &&
+     bottom_friction_target == 0.0f))
 {
     left_friction_pid.reset();
     right_friction_pid.reset();
+    bottom_friction_pid.reset();
     left_out = Brake_Friction_To_Stop(friction_current_speed_left);
     right_out = Brake_Friction_To_Stop(friction_current_speed_right);
+    bottom_out = Brake_Friction_To_Stop(friction_current_speed_bottom);
 }
 else
 {
@@ -292,6 +310,10 @@ else
     right_out = right_friction_pid.UpDate(
         right_friction_target,
         friction_current_speed_right);
+
+    bottom_out = bottom_friction_pid.UpDate(
+        bottom_friction_target,
+        friction_current_speed_bottom);
 
     if ((left_friction_target < 0.0f && left_out > 0.0f) ||
         (left_friction_target > 0.0f && left_out < 0.0f))
@@ -318,29 +340,37 @@ else
             right_out = -FRICTION_REVERSE_BRAKE_LIMIT;
         }
     }
+
+    if ((bottom_friction_target < 0.0f && bottom_out > 0.0f) ||
+        (bottom_friction_target > 0.0f && bottom_out < 0.0f))
+    {
+        if (bottom_out > FRICTION_REVERSE_BRAKE_LIMIT)
+        {
+            bottom_out = FRICTION_REVERSE_BRAKE_LIMIT;
+        }
+        else if (bottom_out < -FRICTION_REVERSE_BRAKE_LIMIT)
+        {
+            bottom_out = -FRICTION_REVERSE_BRAKE_LIMIT;
+        }
+    }
 }
 /********************************************************************************** */
-	friction_motor.setCAN((int16_t)feeder_out, 1);
+friction_motor.setCAN((int16_t)feeder_out, 1);
 friction_motor.setCAN((int16_t)left_out, 2);
 friction_motor.setCAN((int16_t)right_out, 3);
+friction_motor.setCAN((int16_t)bottom_out, 4);
 
-// 一次性发送拨弹轮和左右摩擦轮的最终电流指令。
+// 一次性发送拨弹轮和三路摩擦轮的最终电流指令。
 friction_motor.sendCAN();
 /**************************************************************************** */
-// VOFA 通道: ch1 拨弹轮目标角度(deg), ch2 拨弹轮累积角度(deg), ch3 拨弹轮当前速度(RPM), ch4 拨弹轮电流(A)
-//            ch5 左摩擦轮转速(RPM), ch6 右摩擦轮转速(RPM)
-                // VOFA JustFloat: raw heat, control heat, limit, cooling, CAN age,
-                // referee online, shot permission, bypass state, feeder FSM state.
-                vofa_send(
-                    static_cast<float>(refree.getHeat42mm()),
-                    single_shot_heat_limiter.GetEstimatedHeat(),
-                    static_cast<float>(refree.getHeatLimit()),
-                    static_cast<float>(refree.getCoolingValue()),
-                    static_cast<float>(referee_data_age_ms),
-                    refree.isRefereeOnline() ? 1.0f : 0.0f,
-                    feeder_input.single_shot_allowed ? 1.0f : 0.0f,
-                    heat_limit_bypassed ? 1.0f : 0.0f,
-                    static_cast<float>(feeder_fsm.Get_Now_Status_Serial()));
+// VOFA JustFloat 6 路: ch1 左摩擦轮实际转速(RPM), ch2 右摩擦轮实际转速(RPM),
+//                      ch3 下摩擦轮实际转速(RPM), ch4~ch6 预留(恒 0)
+// vofa_send(friction_current_speed_left,
+//           friction_current_speed_right,
+//           friction_current_speed_bottom,
+//           0.0f,
+//           0.0f,
+//           0.0f);
 /****************************************************************************** */
 vTaskDelay(5); // 每5ms执行一次控制循环
     }
@@ -349,7 +379,7 @@ vTaskDelay(5); // 每5ms执行一次控制循环
 
 void DJI3508_feedback() {
     // 将底层电机反馈转换为任务层统一的状态结构。
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         uint8_t motor_id = i + 1; // 电机逻辑 ID 通常从 1 开始
          dji3508_state[i].multi_angle = friction_motor.getAddAngleDeg(motor_id) ; // 获取多圈角度，单位为度
         dji3508_state[i].angle_deg   = friction_motor.getAngleDeg(motor_id); // 如果拨弹轮也是19:1减速比，则同样除以19
