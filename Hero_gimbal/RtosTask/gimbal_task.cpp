@@ -365,12 +365,12 @@ friction_motor.sendCAN();
 /**************************************************************************** */
 // VOFA JustFloat 6 路: ch1 左摩擦轮实际转速(RPM), ch2 右摩擦轮实际转速(RPM),
 //                      ch3 下摩擦轮实际转速(RPM), ch4~ch6 预留(恒 0)
-// vofa_send(friction_current_speed_left,
-//           friction_current_speed_right,
-//           friction_current_speed_bottom,
-//           0.0f,
-//           0.0f,
-//           0.0f);
+//vofa_send(friction_current_speed_left,
+//          friction_current_speed_right,
+//          friction_current_speed_bottom,
+//          4150.0f,
+//          0.0f,
+//          0.0f);
 /****************************************************************************** */
 vTaskDelay(5); // 每5ms执行一次控制循环
     }

@@ -5,6 +5,8 @@
 #include "../user/core/HAL/CAN/can_hal.hpp"
 #include <string.h>
 
+extern BSP::Motor::LK::LK4005<2> gimbal_motor;
+
 // ===== 标定常数（只标定一次）=====
 // 把枪管对准底盘正前方时，Keil watch 读 mg4005_state[1].angle_deg 的值 X，
 // 常数 = -X。标定后无论下电再上电还是 Keil 烧录，对准正前方时输出都是 0。
@@ -15,6 +17,14 @@
 
 float YawOffset_GetDeg(void)
 {
+    // yaw（逻辑槽位 2）反馈超时后向底盘发送 0°，避免使用未初始化或过期的编码器角度。
+    // 反馈恢复后自动继续使用下方的标定与角度归一化逻辑。
+    if (!gimbal_motor.isConnected(2, static_cast<uint8_t>(0x142)))
+    {
+        yaw_offset_deg = 0.0f;
+        return yaw_offset_deg;
+    }
+
     // 直接用编码器绝对角度 + 标定常数，不需要上电调零：
     // 驱动板重启后角度字段即真实位置，写死常数跨上下电可重复
     yaw_offset_deg = mg4005_state[1].angle_deg + YAW_FRONT_OFFSET_DEG;

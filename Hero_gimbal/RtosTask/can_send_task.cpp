@@ -74,9 +74,9 @@ ALG::PID::PID yaw_angle_pid(19.5f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // yaw轴角度环内环PID
 ALG::PID::PID yaw_angle_to_speed_pid(4.8f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // pitch轴角度环外环PID
-ALG::PID::PID pitch_angle_pid(30.0f,0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_angle_pid(32.0f,0.015f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 // pitch轴角度环内环PID
-ALG::PID::PID pitch_angle_to_speed_pid(6.0f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
+ALG::PID::PID pitch_angle_to_speed_pid(7.4f, 0.01f, 0.0f, 5000.0f, 1000.0f, 100.0f);
 
 
 // 键鼠角度环 PID：独立于遥控器角度环，初始参数与遥控器角度环一致
@@ -315,7 +315,7 @@ pitch_gimbal_fsm_config.angle_step = 0.11f;
 pitch_gimbal_fsm_config.speed_scale = 95.0f;
 pitch_gimbal_fsm_config.mouse_speed_scale = 0.2f;   // 键鼠 pitch 手感 (°/s per pixel)
 pitch_gimbal_fsm_config.mouse_angle_scale = 0.013f;  // 键鼠 pitch 角度增益 (° per pixel)
-pitch_gimbal_fsm_config.min_angle = -16.32f;   // IMU pitch 最低点
+pitch_gimbal_fsm_config.min_angle = -20.83f;   // IMU pitch 最低点
 pitch_gimbal_fsm_config.max_angle = 31.8f;    // IMU pitch 最高点
 pitch_gimbal_fsm_config.limit_angle = 1U;
 pitch_gimbal_fsm_config.normalize_angle = 0U;
@@ -635,6 +635,20 @@ else
 yaw_mode   = yaw_gimbal_fsm.Get_Mode_Command();
 pitch_mode = pitch_gimbal_fsm.Get_Mode_Command();
 
+// 从双下切到键鼠时等待鼠标先静止再上移；其他模式仍等待 Pitch 摇杆回中后上拨。
+const Class_Gimbal_FSM::PitchStartDecision pitch_start_decision =
+    pitch_gimbal_fsm.Update_Pitch_Start_Gate(
+        RemoteData.s1 == Remote::DOWN && RemoteData.s2 == Remote::DOWN,
+        input_dispatcher.GetSource() == InputSource::KeyMouse,
+        RemoteData.gimbal_pitch, static_cast<float>(mouse_delta_y));
+const bool pitch_hold_zero =
+    pitch_start_decision == Class_Gimbal_FSM::PitchStartDecision::HoldZero;
+if (pitch_start_decision == Class_Gimbal_FSM::PitchStartDecision::ReanchorAndRelease &&
+    pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE)
+{
+    pitch_gimbal_fsm.ReAnchor(pitch_current_angle);
+}
+
 //        if (yaw_target_angle > 60.0f) yaw_target_angle = 60.0f; // 限制最大角度
 //        if (yaw_target_angle < -60.0f) yaw_target_angle = -60.0f; // 限制最小角度
 
@@ -789,8 +803,15 @@ yaw_speed_ff_inertia = 0.0f;
     }
 }
 /****************************************************************************************** */
- // pitch 停止模式：清零输出并复位积分、前馈和观测器状态。
- if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP)
+ // 双下切出后的等待阶段强制零力矩；停止模式复位控制器状态。
+ if (pitch_hold_zero)
+{
+    pitch_target_speed = 0.0f;
+    pitch_control_output = 0.0f;
+    pitch_ude.ResetState(pitch_current_speed);
+    pitch_ude_output = 0.0f;
+}
+ else if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_STOP)
 {
     pitch_target_speed = 0.0f;
     pitch_control_output = 0.0f;
@@ -881,7 +902,7 @@ yaw_speed_ff_inertia = 0.0f;
     }
 }
 
-if (pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
+if (!pitch_hold_zero && pitch_gimbal_fsm.Get_Control_Type() == GIMBAL_CONTROL_ANGLE && !imu_fault)
 {
         // UDE 仅在角度闭环且 IMU 正常时工作，补偿未建模扰动。
     pitch_ude.UDE_Update(pitch_last_control_output, pitch_current_speed);
@@ -913,7 +934,7 @@ else
                     pitch_target_angle,       // ch1: pitch target angle
                     pitch_current_angle,      // ch2: pitch feedback angle
                     pitch_target_speed,              // ch3: pitch angle error
-                    pitch_current_speed,       // ch4: pitch target speed
+                    yaw_current_angle,       // ch4: pitch target speed
                     pitch_target_angle,      // ch5: pitch feedback speed
                     pitch_control_output      // ch6: final pitch torque command
                 );
