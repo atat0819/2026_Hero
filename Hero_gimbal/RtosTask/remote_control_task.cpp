@@ -21,8 +21,25 @@ extern DMA_HandleTypeDef hdma_usart1_rx;
 extern DMA_HandleTypeDef hdma_usart3_rx;
 extern DMA_HandleTypeDef hdma_uart8_rx;
 
-#define IMU_DMA_BUF_SIZE 82   // HI12 数据帧长度
+// IMU circular DMA receive
+#define IMU_DMA_BUF_SIZE 164  // 两个 HI12 帧；半满、全满及 IDLE 时处理新增字节。
 static uint8_t imu_dma_buffer[IMU_DMA_BUF_SIZE];
+static uint16_t imu_dma_read_pos = 0U;
+static volatile bool imu_rx_active = false;
+
+static void StartImuReceive()
+{
+    auto &uart8 = HAL::UART::get_uart_bus_instance().get_uart8();
+    imu_rx_active = false;
+    if (HAL_UART_AbortReceive(uart8.get_handle()) != HAL_OK) return;
+    __HAL_UART_CLEAR_OREFLAG(uart8.get_handle());
+    imu.ResetReceiveBuffer();
+    imu_dma_read_pos = 0U;
+    HAL::UART::Data rx{imu_dma_buffer, IMU_DMA_BUF_SIZE};
+    imu_rx_active = uart8.receive_dma_idle(rx); // 启动失败时任务循环会重试。
+}
+
+// End IMU circular DMA receive
 
 // 视觉通信实例（文件作用域，HAL 回调需要访问其 RX 缓冲区）
 BSP::Vision::VisionCommunicator vision_comm;
@@ -61,16 +78,23 @@ extern "C" void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t S
         __HAL_DMA_DISABLE_IT(&hdma_usart3_rx, DMA_IT_HT);
     }
 
-    // UART8 — IMU DMA+Idle 接收
+    // UART8 — IMU DMA+Idle 连续接收，Size 是环形缓冲区写入位置。
     auto &uart8 = HAL::UART::get_uart_bus_instance().get_uart8();
     if (huart == uart8.get_handle())
     {
-        HAL::UART::Data rx{imu_dma_buffer, Size};
+        if (!imu_rx_active || Size == 0U || Size > IMU_DMA_BUF_SIZE || Size == imu_dma_read_pos) return;
+        if (Size < imu_dma_read_pos)
+        {
+            // 循环 DMA 回绕：先处理缓冲区尾部，再处理头部。
+            HAL::UART::Data tail{imu_dma_buffer + imu_dma_read_pos,
+                static_cast<uint16_t>(IMU_DMA_BUF_SIZE - imu_dma_read_pos)};
+            if (tail.size != 0U) uart8.trigger_rx_callbacks(tail);
+            imu_dma_read_pos = 0U;
+        }
+        HAL::UART::Data rx{imu_dma_buffer + imu_dma_read_pos,
+            static_cast<uint16_t>(Size - imu_dma_read_pos)};
         uart8.trigger_rx_callbacks(rx);
-
-        HAL::UART::Data next_rx{imu_dma_buffer, IMU_DMA_BUF_SIZE};
-        uart8.receive_dma_idle(next_rx);
-        __HAL_DMA_DISABLE_IT(&hdma_uart8_rx, DMA_IT_HT);
+        imu_dma_read_pos = Size; // 相同位置的 HT/TC/IDLE 回调不重复解析。
     }
 }
 
@@ -122,23 +146,8 @@ extern "C" void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     }
     else if (huart == uart8.get_handle())
     {
-        volatile uint32_t sr = huart->Instance->SR;
-        volatile uint32_t dr = huart->Instance->DR;
-        (void)sr;
-        (void)dr;
-
-        __HAL_UART_DISABLE_IT(huart, UART_IT_RXNE);
-        __HAL_UART_CLEAR_OREFLAG(huart);
-        __HAL_UART_CLEAR_NEFLAG(huart);
-        __HAL_UART_CLEAR_FEFLAG(huart);
-        __HAL_UART_CLEAR_PEFLAG(huart);
-
-        huart->RxState = HAL_UART_STATE_READY;
-        huart->Lock = HAL_UNLOCKED;
-
-        HAL::UART::Data rx{imu_dma_buffer, IMU_DMA_BUF_SIZE};
-        uart8.receive_dma_idle(rx);
-        __HAL_DMA_DISABLE_IT(&hdma_uart8_rx, DMA_IT_HT);
+        // HAL 已处理接收错误；交给任务终止残留 DMA 并重新启动，失败会继续重试。
+        imu_rx_active = false;
     }
 }
 
@@ -180,9 +189,9 @@ extern "C" void remote_control_task(void *argument)
         vision_comm.ParseRxData(data.buffer, data.size);
     });
 
-    // UART8 回调：DMA+空闲 → 整帧喂给 HI12 IMU
+    // UART8 回调：DMA 新增字节 → HI12 驱动跨回调拼帧。
     uart8.register_rx_callback([](const HAL::UART::Data &data) {
-        imu.DataUpdate(data.buffer);
+        imu.DataUpdate(data.buffer, data.size);
     });
 
     // 启动接收
@@ -194,9 +203,9 @@ extern "C" void remote_control_task(void *argument)
     uart3.receive_dma_idle(uart3_rx);
     __HAL_DMA_DISABLE_IT(&hdma_usart3_rx, DMA_IT_HT);
 
-    HAL::UART::Data uart8_rx{imu_dma_buffer, IMU_DMA_BUF_SIZE};
-    uart8.receive_dma_idle(uart8_rx);
-    __HAL_DMA_DISABLE_IT(&hdma_uart8_rx, DMA_IT_HT);
+    taskENTER_CRITICAL();
+    StartImuReceive(); // 循环 DMA 保留半满中断，正常接收期间不重启。
+    taskEXIT_CRITICAL();
 
     remoteController.SetDeadzone(33.0f);
 
@@ -204,6 +213,10 @@ extern "C" void remote_control_task(void *argument)
 
     for (;;)
     {
+        // UART8/DMA 中断优先级均为 5，临界区避免恢复操作与接收回调交错。
+        taskENTER_CRITICAL();
+        if (!imu_rx_active) StartImuReceive();
+        taskEXIT_CRITICAL();
         if (!remoteController.isConnected())
         {
             remote.chassis_vx = 0.0f;

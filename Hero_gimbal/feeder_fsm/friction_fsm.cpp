@@ -16,9 +16,9 @@ bool Class_Friction_FSM::Is_Speed_Ready(float left_speed,
                                         float right_speed,
                                         float bottom_speed) const
 {
-    return left_speed >= -READY_SPEED_THRESHOLD &&
-           right_speed >= -READY_SPEED_THRESHOLD &&
-           bottom_speed >= -READY_SPEED_THRESHOLD;
+    return left_speed * LEFT_DIRECTION >= -READY_SPEED_THRESHOLD &&
+           right_speed * RIGHT_DIRECTION >= -READY_SPEED_THRESHOLD &&
+           bottom_speed * BOTTOM_DIRECTION >= -READY_SPEED_THRESHOLD;
 }
 
 // ===== FSM 内部判断 friction_mode =====
@@ -96,9 +96,9 @@ void Class_Friction_FSM::Update(const Struct_Friction_Input &input,
         break;
 
     case FRICTION_STARTING:
-        left_control_output = -TARGET_SPEED;
-        right_control_output = -TARGET_SPEED;
-        bottom_control_output = -TARGET_SPEED;
+        left_control_output = -TARGET_SPEED * LEFT_DIRECTION;
+        right_control_output = -TARGET_SPEED * RIGHT_DIRECTION;
+        bottom_control_output = -TARGET_SPEED * BOTTOM_DIRECTION;
 
         if (current_mode == FRICTION_MODE_STOP)
         {
@@ -112,9 +112,9 @@ void Class_Friction_FSM::Update(const Struct_Friction_Input &input,
         break;
 
     case FRICTION_READY:
-        left_control_output = -TARGET_SPEED;
-        right_control_output = -TARGET_SPEED;
-        bottom_control_output = -TARGET_SPEED;
+        left_control_output = -TARGET_SPEED * LEFT_DIRECTION;
+        right_control_output = -TARGET_SPEED * RIGHT_DIRECTION;
+        bottom_control_output = -TARGET_SPEED * BOTTOM_DIRECTION;
 
         if (current_mode == FRICTION_MODE_STOP)
         {

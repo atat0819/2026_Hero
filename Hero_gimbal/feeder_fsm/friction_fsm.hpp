@@ -60,8 +60,13 @@ private:
 
     uint8_t current_mode = FRICTION_MODE_STOP;
 
-    static constexpr float TARGET_SPEED = -4150.0f;
-    static constexpr float READY_SPEED_THRESHOLD = -4150.0f;
+    // Direction coefficients: +1 or -1 for each friction motor.
+    static constexpr float LEFT_DIRECTION = -1.0f;
+    static constexpr float RIGHT_DIRECTION = 1.0f;
+    static constexpr float BOTTOM_DIRECTION = 1.0f;
+
+    static constexpr float TARGET_SPEED = -1000.0f;
+    static constexpr float READY_SPEED_THRESHOLD = -1000.0f;
     static constexpr uint32_t STARTING_TIME_COUNT = 200;
 };
 #endif
